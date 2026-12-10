@@ -17,6 +17,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   - Weekly grid on the alternate schedules page assigns a schedule to each day of the week
   - `Start Each Day Fresh` begins every day with the first item of that day's schedule, even when consecutive days share a schedule
   - Shows that only air on some days keep their playback order and position on the days they don't air
+- ersatztv-improved: add `scripts/migrate/etv_convert_to_fork.py` to switch an existing install to the fork (and back) without losing data
+  - Checks database compatibility first, backs up, keeps the stock build, and rolls back on its own if the fork fails to start
+  - Release archives now include `ersatztv-migrations.txt` so the check works offline
 
 ### Changed
 - Use ErsatzTV-ffmpeg `9.1-5557f5a5-develop` (newer than `9.1-1`) in docker images, Windows packages and macOS packages

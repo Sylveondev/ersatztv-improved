@@ -318,6 +318,13 @@ jobs:
           mv next-extracted/ersatztv-channel "$release_name/"
           rm -rf next-extracted
 
+          # lets scripts/migrate/etv_convert_to_fork.py check database compatibility offline
+          for provider in Sqlite MySql; do
+            ls "ErsatzTV.Infrastructure.${provider}/Migrations" \
+              | sed -n "s/^\([0-9]\{14\}_[A-Za-z0-9_]*\)\.cs$/${provider,,} \1/p"
+          done > "$release_name/ersatztv-migrations.txt"
+          test -s "$release_name/ersatztv-migrations.txt"
+
           tar czvf "${release_name}.tar.gz" "$release_name"
 
           rm -r "$release_name"

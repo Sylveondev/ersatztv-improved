@@ -42,12 +42,13 @@ docker run -d --name ersatztv --restart unless-stopped \
   ghcr.io/sylveondev/ersatztv-improved:latest
 ```
 
-To move from stock ErsatzTV, point `/config` at your existing config folder
-(`~/.local/share/ersatztv` for a non-Docker install). Back up `ersatztv.sqlite3` first; the fork
-adds columns to the database the first time it starts.
+To move an existing stock install (tarball in `/opt/ersatztv`, or a Docker container) to the fork,
+use `scripts/migrate/etv_convert_to_fork.py`; see [scripts/migrate/README.md](scripts/migrate/README.md).
+It checks the database is compatible, backs up, swaps the build and rolls back if the fork fails to
+start.
 
-Without Docker: download `ErsatzTV-Legacy-<tag>-linux-x64.tar.gz` from the release, extract it and
-run `./ErsatzTV`.
+Without Docker, for a fresh install: download `ErsatzTV-Legacy-<tag>-linux-x64.tar.gz` from the
+release, extract it and run `./ErsatzTV`.
 
 ## Workflows in this fork
 
