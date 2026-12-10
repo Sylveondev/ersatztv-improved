@@ -1,0 +1,200 @@
+name: Fork Release
+# ersatztv-improved: builds, tests and publishes a release of this fork without any of
+# ErsatzTV's signing or Docker Hub secrets. Run it from the Actions tab (enter a version)
+# or push a tag like v26.15.0-improved.1.
+on:
+  push:
+    tags:
+      - 'v*-improved*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release, e.g. 26.15.0-improved.1 (tag v<version> is created on the selected branch)'
+        required: true
+        type: string
+      skip_tests:
+        description: 'Skip the test suite (build checks still run)'
+        required: false
+        type: boolean
+        default: false
+permissions:
+  contents: write
+  packages: write
+  id-token: write
+concurrency:
+  group: fork-release-${{ inputs.version || github.ref_name }}
+  cancel-in-progress: false
+jobs:
+  preflight:
+    name: Build & test
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - name: Get the sources
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check tag
+        id: tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            version="$(tr -d '[:space:]' <<< "$INPUT_VERSION")"
+            tag="v${version#v}"
+            if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
+              [[ "$(git rev-list -n 1 "$tag")" == "$GITHUB_SHA" ]] || fail "$tag already exists on another commit"
+            fi
+          else
+            tag="$GITHUB_REF_NAME"
+          fi
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z][0-9A-Za-z.]*$ ]] || \
+            fail "'$tag' should look like v26.15.0-improved.1"
+          [[ "$tag" != *-develop ]] || fail "develop tags are not fork releases"
+          if is_draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2> /dev/null) && [[ "$is_draft" != "true" ]]; then
+            fail "$tag is already published"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Releasing $tag from $GITHUB_SHA"
+
+      - name: Setup dotnet
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-v1-${{ runner.os }}-${{ runner.arch }}-linux-x64-${{ hashFiles('**/*.csproj', '**/*.props', '**/*.targets', '**/packages.lock.json', '**/[Nn]u[Gg]et.[Cc]onfig', 'global.json') }}
+          restore-keys: |
+            nuget-v1-${{ runner.os }}-${{ runner.arch }}-linux-x64-
+
+      - name: Install dependencies
+        run: dotnet restore -p:RestoreEnablePackagePruning=true -r linux-x64
+
+      - name: Prep project file
+        run: sed -i '/Scanner/d' ErsatzTV/ErsatzTV.csproj
+
+      - name: Build
+        run: dotnet build ErsatzTV/ErsatzTV.csproj --runtime linux-x64 --configuration Release --no-restore && dotnet build --configuration Release --no-restore
+
+      - name: Install age CLI
+        if: ${{ !inputs.skip_tests }}
+        shell: bash
+        run: scripts/install-age-ci.sh
+
+      - name: Test
+        if: ${{ !inputs.skip_tests }}
+        run: dotnet test --configuration Release --no-build --no-restore --blame-hang-timeout "2m" --verbosity normal
+
+  create_draft:
+    name: Create draft release
+    runs-on: ubuntu-latest
+    needs: preflight
+    env:
+      TAG: ${{ needs.preflight.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Get the sources
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Create tag
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          if ! git rev-parse -q --verify "refs/tags/$TAG" > /dev/null; then
+            git tag "$TAG" "$GITHUB_SHA"
+            git push origin "refs/tags/$TAG"
+          fi
+
+      - name: Write release notes
+        shell: bash
+        run: |
+          changelog=CHANGELOG.md
+          section() {
+            awk -v heading="## [$1]" '
+              { sub(/^\xef\xbb\xbf/, ""); sub(/\r$/, "") }
+              found && (/^## \[/ || /^\[[^]]+\]: /) { exit }
+              found && (started || NF) { started = 1; print }
+              index($0, heading) == 1 { found = 1 }
+            ' "$changelog"
+          }
+          base="$(sed -n 's/^## \[\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)\].*/\1/p' "$changelog" | head -n 1)"
+          body="$(section Unreleased)"
+          [[ -n "${body//[[:space:]]/}" ]] || body="No changelog entries."
+          read -r next_tag next_repo <<< "$(.github/scripts/next-pin.sh)"
+          {
+            echo "ersatztv-improved, based on ErsatzTV Legacy v${base} plus unreleased upstream changes."
+            echo
+            echo "## Release Notes"
+            echo "$body"
+            echo
+            echo "ErsatzTV Next: [$next_tag](https://github.com/$next_repo/releases/tag/$next_tag)"
+            echo
+            echo "Docker: \`ghcr.io/${GITHUB_REPOSITORY,,}:$TAG\` (also \`:latest\`)"
+            echo
+            echo "Builds are not code-signed."
+          } > notes.md
+          cat notes.md
+
+      - name: Create draft
+        shell: bash
+        run: |
+          # a leftover draft from a failed run may hold another commit's assets
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "deleting existing draft $TAG"
+            gh release delete "$TAG" --yes
+          fi
+          gh release create "$TAG" --draft --verify-tag --title "$TAG" --notes-file notes.md
+
+  build_and_upload:
+    uses: ./.github/workflows/artifacts.yml
+    needs: [preflight, create_draft]
+    with:
+      tag: ${{ needs.preflight.outputs.tag }}
+      publish: true
+    secrets:
+      # all optional; without them macOS and Windows builds are unsigned
+      apple_developer_certificate_p12_base64: ${{ secrets.APPLE_DEVELOPER_CERTIFICATE_P12_BASE64 }}
+      apple_developer_certificate_password: ${{ secrets.APPLE_DEVELOPER_CERTIFICATE_PASSWORD }}
+      ac_username: ${{ secrets.AC_USERNAME }}
+      ac_password: ${{ secrets.AC_PASSWORD }}
+      gh_token: ${{ secrets.GITHUB_TOKEN }}
+      azure_client_id: ${{ secrets.AZURE_CLIENT_ID }}
+      azure_tenant_id: ${{ secrets.AZURE_TENANT_ID }}
+      azure_subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+  build_images:
+    uses: ./.github/workflows/docker.yml
+    needs: [preflight, create_draft]
+    with:
+      base_version: latest
+      tag: ${{ needs.preflight.outputs.tag }}
+      publish: true
+
+  publish:
+    name: Publish release
+    runs-on: ubuntu-latest
+    needs: [preflight, build_and_upload, build_images]
+    env:
+      TAG: ${{ needs.preflight.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Get the sources
+        uses: actions/checkout@v7
+
+      - name: Verify draft
+        shell: bash
+        run: .github/scripts/verify-draft.sh "$TAG"
+
+      - name: Publish
+        shell: bash
+        run: gh release edit "$TAG" --draft=false --latest

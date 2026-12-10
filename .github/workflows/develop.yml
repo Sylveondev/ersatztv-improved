@@ -13,6 +13,8 @@ jobs:
   calculate_version:
     name: Calculate version information
     runs-on: ubuntu-latest
+    # ersatztv-improved: needs ErsatzTV's GitHub App and develop-builds repository; forks use fork-release.yml
+    if: github.repository == 'ErsatzTV/legacy'
     steps:
       - name: Require main
         if: github.ref != 'refs/heads/main'

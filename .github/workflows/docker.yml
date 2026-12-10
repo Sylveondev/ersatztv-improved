@@ -15,10 +15,11 @@ on:
         required: true
         type: boolean
     secrets:
+      # only used by ErsatzTV/legacy; forks publish to their own GHCR image
       docker_hub_username:
-        required: true
+        required: false
       docker_hub_access_token:
-        required: true
+        required: false
 jobs:
   build_images:
     name: Build ${{ matrix.name }} image
@@ -62,11 +63,29 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: echo "info_version=${TAG%-develop}-docker${{ matrix.suffix }}" >> "$GITHUB_OUTPUT"
 
+      # ersatztv-improved: forks push to ghcr.io/<owner>/<repo> (lowercase) instead of ersatztv/legacy
+      - name: Calculate image names
+        id: images
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REPOSITORY" == "ErsatzTV/legacy" ]]; then
+            images="ersatztv/legacy ghcr.io/ersatztv/legacy"
+          else
+            images="ghcr.io/${GITHUB_REPOSITORY,,}"
+          fi
+          {
+            echo "outputs<<EOF"
+            for image in $images; do
+              echo "type=image,name=${image},name-canonical=true,push-by-digest=true"
+            done
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
       - name: Login to DockerHub
-        if: inputs.publish
+        if: inputs.publish && github.repository == 'ErsatzTV/legacy'
         uses: docker/login-action@v4
         with:
           username: ${{ secrets.docker_hub_username }}
@@ -91,9 +110,7 @@ jobs:
           platforms: ${{ matrix.platform }}
           build-args: |
             INFO_VERSION=${{ steps.version.outputs.info_version }}
-          outputs: |
-            type=image,name=ersatztv/legacy,name-canonical=true,push-by-digest=true
-            type=image,name=ghcr.io/ersatztv/legacy,name-canonical=true,push-by-digest=true
+          outputs: ${{ steps.images.outputs.outputs }}
 
       - name: Save digest to artifact
         if: inputs.publish
@@ -113,6 +130,7 @@ jobs:
     if: inputs.publish
     steps:
       - name: Login to DockerHub
+        if: github.repository == 'ErsatzTV/legacy'
         uses: docker/login-action@v4
         with:
           username: ${{ secrets.docker_hub_username }}
@@ -131,26 +149,24 @@ jobs:
           pattern: digest-*
           path: digests/
 
-      - name: Read digests from artifacts
-        id: digests
+      - name: Create and push manifests
+        shell: bash
+        env:
+          BASE_VERSION: ${{ inputs.base_version }}
+          TAG: ${{ inputs.tag }}
         run: |
           AMD64_HASH=$(cat digests/digest-amd64/digest.txt)
           ARM64_HASH=$(cat digests/digest-arm64/digest.txt)
 
-          DOCKER_HUB_DIGESTS="ersatztv/legacy@${AMD64_HASH} ersatztv/legacy@${ARM64_HASH}"
-          GHCR_DIGESTS="ghcr.io/ersatztv/legacy@${AMD64_HASH} ghcr.io/ersatztv/legacy@${ARM64_HASH}"
+          if [[ "$GITHUB_REPOSITORY" == "ErsatzTV/legacy" ]]; then
+            images="ersatztv/legacy ghcr.io/ersatztv/legacy"
+          else
+            images="ghcr.io/${GITHUB_REPOSITORY,,}"
+          fi
 
-          echo "docker_hub_digests=${DOCKER_HUB_DIGESTS}" >> "$GITHUB_OUTPUT"
-          echo "ghcr_digests=${GHCR_DIGESTS}" >> "$GITHUB_OUTPUT"
-
-      - name: Create and push manifests
-        run: |
-          docker manifest create ersatztv/legacy:${{ inputs.base_version }} ${{ steps.digests.outputs.docker_hub_digests }}
-          docker manifest push ersatztv/legacy:${{ inputs.base_version }}
-          docker manifest create ersatztv/legacy:${{ inputs.tag }} ${{ steps.digests.outputs.docker_hub_digests }}
-          docker manifest push ersatztv/legacy:${{ inputs.tag }}
-
-          docker manifest create ghcr.io/ersatztv/legacy:${{ inputs.base_version }} ${{ steps.digests.outputs.ghcr_digests }}
-          docker manifest push ghcr.io/ersatztv/legacy:${{ inputs.base_version }}
-          docker manifest create ghcr.io/ersatztv/legacy:${{ inputs.tag }} ${{ steps.digests.outputs.ghcr_digests }}
-          docker manifest push ghcr.io/ersatztv/legacy:${{ inputs.tag }}
+          for image in $images; do
+            for tag in "$BASE_VERSION" "$TAG"; do
+              docker manifest create "${image}:${tag}" "${image}@${AMD64_HASH}" "${image}@${ARM64_HASH}"
+              docker manifest push "${image}:${tag}"
+            done
+          done

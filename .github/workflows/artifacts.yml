@@ -45,6 +45,28 @@ permissions:
 env:
   TAG: ${{ inputs.tag }}
 jobs:
+  # ersatztv-improved: forks usually have no signing secrets; build unsigned instead of failing
+  signing:
+    name: Check signing secrets
+    runs-on: ubuntu-latest
+    outputs:
+      apple: ${{ steps.check.outputs.apple }}
+      azure: ${{ steps.check.outputs.azure }}
+    steps:
+      - name: Check
+        id: check
+        shell: bash
+        env:
+          APPLE_P12: ${{ secrets.apple_developer_certificate_p12_base64 }}
+          AC_USERNAME: ${{ secrets.ac_username }}
+          AZURE_CLIENT_ID: ${{ secrets.azure_client_id }}
+        run: |
+          [[ -n "$APPLE_P12" && -n "$AC_USERNAME" ]] && apple=true || apple=false
+          [[ -n "$AZURE_CLIENT_ID" ]] && azure=true || azure=false
+          echo "apple=$apple" >> "$GITHUB_OUTPUT"
+          echo "azure=$azure" >> "$GITHUB_OUTPUT"
+          echo "macOS signing: $apple, Windows signing: $azure"
+
   build_dotnet_mac:
     name: Build dotnet for ${{ matrix.target }}
     runs-on: ubuntu-latest
@@ -98,7 +120,7 @@ jobs:
   build_and_upload_mac:
     name: Mac Build & Upload
     runs-on: ${{ matrix.os }}
-    needs: build_dotnet_mac
+    needs: [build_dotnet_mac, signing]
     strategy:
       matrix:
         include:
@@ -125,7 +147,7 @@ jobs:
         run: tar xf "dotnet-${{ matrix.target }}.tar" && rm "dotnet-${{ matrix.target }}.tar"
 
       - name: Import Code-Signing Certificates
-        if: inputs.publish
+        if: inputs.publish && needs.signing.outputs.apple == 'true'
         uses: Apple-Actions/import-codesign-certs@v7
         with:
           p12-file-base64: ${{ secrets.apple_developer_certificate_p12_base64 }}
@@ -147,7 +169,7 @@ jobs:
           plutil -replace CFBundleShortVersionString -string "$bundle_version" ErsatzTV-macOS/ErsatzTV-macOS/Info.plist
           plutil -replace CFBundleVersion -string "$bundle_version" ErsatzTV-macOS/ErsatzTV-macOS/Info.plist
           # the Xcode project signs with the Developer ID cert, which unsigned builds lack
-          scripts/macOS/bundle.sh ${{ !inputs.publish && 'CODE_SIGNING_ALLOWED=NO' || '' }}
+          scripts/macOS/bundle.sh ${{ !(inputs.publish && needs.signing.outputs.apple == 'true') && 'CODE_SIGNING_ALLOWED=NO' || '' }}
 
       - name: Bundle ersatztv-channel from next
         shell: bash
@@ -167,13 +189,13 @@ jobs:
         run: .github/scripts/download-ffmpeg.sh "${{ matrix.ffmpeg_target }}" ffmpeg
 
       - name: Sign
-        if: inputs.publish
+        if: inputs.publish && needs.signing.outputs.apple == 'true'
         shell: bash
         run: scripts/macOS/sign.sh ffmpeg/bin
 
       # sign.sh normally copies ffmpeg in
       - name: Add ffmpeg
-        if: ${{ !inputs.publish }}
+        if: ${{ !(inputs.publish && needs.signing.outputs.apple == 'true') }}
         shell: bash
         run: cp -p ffmpeg/bin/ffmpeg ffmpeg/bin/ffprobe ErsatzTV-Legacy.app/Contents/MacOS/
 
@@ -197,14 +219,14 @@ jobs:
 
       # stapler uses HTTP/3, which drops on hosted runners; blocking UDP 443 forces TCP
       - name: Work around stapling issue (actions/runner-images#14924)
-        if: inputs.publish
+        if: inputs.publish && needs.signing.outputs.apple == 'true'
         shell: bash
         run: |
           echo "block return out quick proto udp from any to any port 443" | sudo pfctl -f -
           sudo pfctl -E
 
       - name: Notarize
-        if: inputs.publish
+        if: inputs.publish && needs.signing.outputs.apple == 'true'
         shell: bash
         run: |
           xcrun notarytool submit ErsatzTV-Legacy.dmg --apple-id "${{ secrets.ac_username }}" --password "${{ secrets.ac_password }}" --team-id 32MB98Q32R --wait
@@ -366,8 +388,8 @@ jobs:
   sign_dotnet_windows:
     name: Sign dotnet for Windows
     runs-on: windows-latest
-    needs: build_dotnet_windows
-    if: inputs.publish
+    needs: [build_dotnet_windows, signing]
+    if: inputs.publish && needs.signing.outputs.azure == 'true'
     environment: signing
     steps:
       - name: Download dotnet artifacts
