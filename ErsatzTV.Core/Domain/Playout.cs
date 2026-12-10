@@ -21,6 +21,9 @@ public class Playout
     public ICollection<PlayoutHistory> PlayoutHistory { get; set; }
     public int Seed { get; set; }
     public TimeSpan? DailyRebuildTime { get; set; }
+
+    // classic schedules: start every local day from the first item of that day's schedule
+    public bool RestartScheduleEachDay { get; set; }
     public int? DecoId { get; set; }
     public Deco Deco { get; set; }
     public DateTimeOffset? OnDemandCheckpoint { get; set; }

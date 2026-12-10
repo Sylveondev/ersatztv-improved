@@ -45,6 +45,14 @@ public record AddProgramScheduleItem(
     ChannelSubtitleMode? SubtitleMode) : IRequest<Either<BaseError, ProgramScheduleItemViewModel>>,
     IProgramScheduleItemRequest
 {
+    // break bumpers
+    public int? MidRollIntroFillerId { get; init; }
+    public int? MidRollOutroFillerId { get; init; }
+    public int? PostRollIntroFillerId { get; init; }
+
+    // up next
+    public int? NextFillerId { get; init; }
+
     public static AddProgramScheduleItem ForMediaItem(int scheduleId, CollectionType collectionType, int mediaItemId)
         => new(
             scheduleId,

@@ -35,6 +35,45 @@
         <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="pt-8">
             <MudText Typo="Typo.h5" Class="mb-2">@_channelName - Content</MudText>
             <MudDivider Class="mb-6"/>
+            <MudText Typo="Typo.h6" Class="mb-2">Weekly Schedule</MudText>
+            <MudText Typo="Typo.body2" Class="mb-4">
+                Pick a schedule for each day of the week and select Apply to rebuild the list below. Entries limited to
+                dates or months are kept above the weekly entries.
+            </MudText>
+            <MudStack Row="true" Breakpoint="Breakpoint.SmAndDown" Class="form-field-stack gap-md-8 mb-5">
+                <div class="d-flex">
+                    <MudText>Start Each Day Fresh</MudText>
+                </div>
+                <MudCheckBox T="bool" @bind-Value="_restartScheduleEachDay" Dense="true">
+                    <MudText Typo="Typo.caption" Style="font-weight: normal">
+                        Each day begins with the first item of its schedule; shows keep their episode progress from week to week
+                    </MudText>
+                </MudCheckBox>
+            </MudStack>
+            @foreach (DayOfWeek day in AlternateScheduleSelector.AllDaysOfWeek())
+            {
+                <MudStack Row="true" Breakpoint="Breakpoint.SmAndDown" Class="form-field-stack gap-md-8 mb-3">
+                    <div class="d-flex">
+                        <MudText>@_dtf.GetDayName(day)</MudText>
+                    </div>
+                    <MudSelect T="ProgramScheduleViewModel"
+                               Value="@WeeklyScheduleFor(day)"
+                               ValueChanged="@(selected => SetWeeklySchedule(day, selected))">
+                        @foreach (ProgramScheduleViewModel schedule in _schedules)
+                        {
+                            <MudSelectItem Value="@schedule">@schedule.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudStack>
+            }
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Secondary"
+                       Class="mb-8"
+                       OnClick="@ApplyWeeklySchedule"
+                       StartIcon="@Icons.Material.Filled.DateRange">
+                Apply Weekly Schedule
+            </MudButton>
+            <MudText Typo="Typo.h6" Class="mb-2">Alternate Schedules</MudText>
             <MudText Typo="Typo.body2" Class="mb-6">In priority order from top to bottom. The bottom entry will *always* match all days and all months, as a catch-all.</MudText>
             <MudTable Hover="true" Items="_items.OrderBy(i => i.Index)" Dense="true" @bind-SelectedItem="_selectedItem" RowClassFunc="@SelectedRowClassFunc">
                 <ColGroup>
@@ -235,6 +274,9 @@
 
     private PlayoutAlternateScheduleEditViewModel _selectedItem;
 
+    private bool _restartScheduleEachDay;
+    private readonly Dictionary<DayOfWeek, ProgramScheduleViewModel> _weekly = new();
+
     public void Dispose()
     {
         _cts?.Cancel();
@@ -257,6 +299,9 @@
 
             List<PlayoutAlternateScheduleViewModel> results = await Mediator.Send(new GetPlayoutAlternateSchedules(Id), token);
             _items = results.Map(ProjectToEditViewModel).ToList();
+
+            _restartScheduleEachDay = await Mediator.Send(new GetPlayoutRestartScheduleEachDay(Id), token);
+            LoadWeeklyGrid();
             if (_items.Count == 1)
             {
                 _selectedItem = _items.Head();
@@ -285,6 +330,89 @@
             EndDay = item.EndDay,
             EndYear = item.EndYear
         };
+
+    // rows that depend only on the day of the week; rows limited to dates or months are "special"
+    private static bool IsWeeklyItem(PlayoutAlternateScheduleEditViewModel item) =>
+        !item.LimitToDateRange &&
+        (item.DaysOfMonth.Count is 0 or 31) &&
+        (item.MonthsOfYear.Count is 0 or 12);
+
+    private ProgramScheduleViewModel WeeklyScheduleFor(DayOfWeek day) =>
+        _weekly.TryGetValue(day, out ProgramScheduleViewModel schedule) ? schedule : null;
+
+    private void SetWeeklySchedule(DayOfWeek day, ProgramScheduleViewModel schedule) => _weekly[day] = schedule;
+
+    private void LoadWeeklyGrid()
+    {
+        _weekly.Clear();
+        foreach (DayOfWeek day in AlternateScheduleSelector.AllDaysOfWeek())
+        {
+            PlayoutAlternateScheduleEditViewModel match = _items
+                .OrderBy(i => i.Index)
+                .Where(IsWeeklyItem)
+                .FirstOrDefault(i => i.DaysOfWeek.Count == 0 || i.DaysOfWeek.Contains(day));
+
+            if (match?.ProgramSchedule is not null)
+            {
+                _weekly[day] = match.ProgramSchedule;
+            }
+        }
+    }
+
+    private void ApplyWeeklySchedule()
+    {
+        List<DayOfWeek> days = AlternateScheduleSelector.AllDaysOfWeek();
+        if (days.Any(d => WeeklyScheduleFor(d) is null))
+        {
+            Snackbar.Add("Pick a schedule for every day of the week", Severity.Warning);
+            return;
+        }
+
+        // the schedule used on the most days becomes the catch-all; ties go to the earliest day
+        ProgramScheduleViewModel defaultSchedule = days
+            .GroupBy(d => _weekly[d].Id)
+            .OrderByDescending(g => g.Count())
+            .ThenBy(g => days.IndexOf(g.First()))
+            .Select(g => _weekly[g.First()])
+            .First();
+
+        List<PlayoutAlternateScheduleEditViewModel> ordered = _items.OrderBy(i => i.Index).ToList();
+        PlayoutAlternateScheduleEditViewModel catchAll = ordered[^1];
+        List<PlayoutAlternateScheduleEditViewModel> special = ordered
+            .Where(i => i != catchAll && !IsWeeklyItem(i))
+            .ToList();
+
+        List<PlayoutAlternateScheduleEditViewModel> weekly = days
+            .Where(d => _weekly[d].Id != defaultSchedule.Id)
+            .GroupBy(d => _weekly[d].Id)
+            .OrderBy(g => days.IndexOf(g.First()))
+            .Select(g => new PlayoutAlternateScheduleEditViewModel
+            {
+                ProgramSchedule = _weekly[g.First()],
+                DaysOfWeek = g.ToList(),
+                DaysOfMonth = AlternateScheduleSelector.AllDaysOfMonth(),
+                MonthsOfYear = AlternateScheduleSelector.AllMonthsOfYear(),
+                LimitToDateRange = false,
+                StartMonth = 1,
+                StartDay = 1,
+                StartYear = null,
+                EndMonth = 1,
+                EndDay = 1,
+                EndYear = null
+            })
+            .ToList();
+
+        catchAll.ProgramSchedule = defaultSchedule;
+
+        _items = special.Concat(weekly).Concat(new[] { catchAll }).ToList();
+        for (var i = 0; i < _items.Count; i++)
+        {
+            _items[i].Index = i;
+        }
+
+        _selectedItem = null;
+        Snackbar.Add("Weekly schedule applied; select Save Alternate Schedules to keep it", Severity.Info);
+    }
 
     private void SelectWeekdays()
     {
@@ -368,7 +496,9 @@
             item.EndDay,
             item.EndYear)).ToList();
 
-        Seq<BaseError> errorMessages = await Mediator.Send(new ReplacePlayoutAlternateScheduleItems(Id, items), _cts.Token)
+        Seq<BaseError> errorMessages = await Mediator.Send(
+                new ReplacePlayoutAlternateScheduleItems(Id, items, _restartScheduleEachDay),
+                _cts.Token)
             .Map(e => e.LeftToSeq());
 
         errorMessages.HeadOrNone().Match(

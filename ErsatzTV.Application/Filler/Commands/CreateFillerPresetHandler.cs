@@ -45,7 +45,8 @@ public class CreateFillerPresetHandler(IDbContextFactory<TvContext> dbContextFac
             PlaylistId = request.PlaylistId,
             Expression = request.FillerKind is FillerKind.MidRoll ? request.Expression : null,
             UseChaptersAsMediaItems =
-                request.FillerKind is not FillerKind.Fallback && request.UseChaptersAsMediaItems
+                request.FillerKind is not FillerKind.Fallback && request.UseChaptersAsMediaItems,
+            GraphicsElementId = request.FillerKind is FillerKind.Next ? request.GraphicsElementId : null
         });
 
     private static async Task<Validation<BaseError, string>> ValidateName(

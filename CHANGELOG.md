@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
+### Added
+- ersatztv-improved: add break bumpers to classic schedule items
+  - New filler kinds `Mid-Roll Intro`, `Mid-Roll Outro` and `Post-Roll Intro`
+  - Mid-roll intro plays before every mid-roll break, mid-roll outro after it, post-roll intro once before post-roll filler
+  - Bumpers count toward pad-to-nearest-minute, so padded items still land on the minute
+- ersatztv-improved: add `Up Next` filler to classic schedule items
+  - Plays once at the end of a program, before the post-roll intro and post-roll filler
+  - Up Next filler presets can set an overlay graphics element; `scripts/graphics/up-next.yml` shows the next program's title and start time from the guide (`Epg[1]`)
+  - The overlay shows even when a deco disables graphics during filler
+- ersatztv-improved: add daily schedules to classic playouts
+  - Weekly grid on the alternate schedules page assigns a schedule to each day of the week
+  - `Start Each Day Fresh` begins every day with the first item of that day's schedule, even when consecutive days share a schedule
+  - Shows that only air on some days keep their playback order and position on the days they don't air
+
 ### Changed
 - Use ErsatzTV-ffmpeg `9.1-5557f5a5-develop` (newer than `9.1-1`) in docker images, Windows packages and macOS packages
   - Upgrade base ffmpeg release from 8.1.2 to 9.1

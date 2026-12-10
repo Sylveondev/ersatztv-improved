@@ -108,6 +108,10 @@ public class ProgramScheduleItemEditViewModel : INotifyPropertyChanged
     public FillerPresetViewModel PreRollFiller { get; set; }
     public FillerPresetViewModel MidRollFiller { get; set; }
     public FillerPresetViewModel PostRollFiller { get; set; }
+    public FillerPresetViewModel MidRollIntroFiller { get; set; }
+    public FillerPresetViewModel MidRollOutroFiller { get; set; }
+    public FillerPresetViewModel PostRollIntroFiller { get; set; }
+    public FillerPresetViewModel NextFiller { get; set; }
     public FillerPresetViewModel TailFiller { get; set; }
     public FillerPresetViewModel FallbackFiller { get; set; }
     public IReadOnlyCollection<WatermarkViewModel> Watermarks { get; set; }

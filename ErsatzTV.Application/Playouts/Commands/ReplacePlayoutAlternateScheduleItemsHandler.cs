@@ -124,6 +124,14 @@ public class ReplacePlayoutAlternateScheduleItemsHandler(
                     playout.ProgramScheduleId = highest.ProgramScheduleId;
                 }
 
+                // daily schedules: start each day from the first item of that day's schedule
+                bool hasRestartChange = request.RestartScheduleEachDay.HasValue &&
+                                        playout.RestartScheduleEachDay != request.RestartScheduleEachDay.Value;
+                if (hasRestartChange)
+                {
+                    playout.RestartScheduleEachDay = request.RestartScheduleEachDay.Value;
+                }
+
                 await dbContext.SaveChangesAsync(cancellationToken);
 
                 if (hasDefaultScheduleChange)
@@ -138,7 +146,18 @@ public class ReplacePlayoutAlternateScheduleItemsHandler(
                     await dbContext.Entry(alternate).Reference(a => a.ProgramSchedule).LoadAsync(cancellationToken);
                 }
 
-                foreach (PlayoutItem _ in maybeLastPlayoutItem)
+                if (hasRestartChange)
+                {
+                    logger.LogInformation(
+                        "Daily schedule restart changed to {Value}; will refresh playout",
+                        playout.RestartScheduleEachDay);
+
+                    await channel.WriteAsync(
+                        new BuildPlayout(request.PlayoutId, PlayoutBuildMode.Refresh),
+                        cancellationToken);
+                }
+
+                foreach (PlayoutItem _ in maybeLastPlayoutItem.Filter(lastItem => !hasRestartChange))
                 {
                     foreach (DateTimeOffset dayToCheck in daysToCheck)
                     {

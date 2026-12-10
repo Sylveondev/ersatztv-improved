@@ -23,4 +23,8 @@ public class FillerPreset
     public Playlist Playlist { get; set; }
     public string Expression { get; set; }
     public bool UseChaptersAsMediaItems { get; set; }
+
+    // up next filler: graphics element drawn over every item this preset plays
+    public int? GraphicsElementId { get; set; }
+    public GraphicsElement GraphicsElement { get; set; }
 }

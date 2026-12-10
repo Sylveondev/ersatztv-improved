@@ -638,6 +638,62 @@
     </MudStack>
     <MudStack Row="true" Breakpoint="Breakpoint.SmAndDown" Class="form-field-stack gap-md-8 mb-5">
         <div class="d-flex">
+            <MudText>Mid-Roll Intro Bumper</MudText>
+        </div>
+        <MudSelect T="FillerPresetViewModel"
+                   @bind-value="_selectedItem.MidRollIntroFiller"
+                   HelperText="Plays before every mid-roll break"
+                   Clearable="true">
+            @foreach (FillerPresetViewModel filler in _fillerPresets.Where(f => f.FillerKind == FillerKind.MidRollIntro))
+            {
+                <MudSelectItem Value="@filler">@filler.Name</MudSelectItem>
+            }
+        </MudSelect>
+    </MudStack>
+    <MudStack Row="true" Breakpoint="Breakpoint.SmAndDown" Class="form-field-stack gap-md-8 mb-5">
+        <div class="d-flex">
+            <MudText>Mid-Roll Outro Bumper</MudText>
+        </div>
+        <MudSelect T="FillerPresetViewModel"
+                   @bind-value="_selectedItem.MidRollOutroFiller"
+                   HelperText="Plays after every mid-roll break"
+                   Clearable="true">
+            @foreach (FillerPresetViewModel filler in _fillerPresets.Where(f => f.FillerKind == FillerKind.MidRollOutro))
+            {
+                <MudSelectItem Value="@filler">@filler.Name</MudSelectItem>
+            }
+        </MudSelect>
+    </MudStack>
+    <MudStack Row="true" Breakpoint="Breakpoint.SmAndDown" Class="form-field-stack gap-md-8 mb-5">
+        <div class="d-flex">
+            <MudText>Up Next Filler</MudText>
+        </div>
+        <MudSelect T="FillerPresetViewModel"
+                   @bind-value="_selectedItem.NextFiller"
+                   HelperText="Plays at the end of the program, before post-roll, to show what's on next"
+                   Clearable="true">
+            @foreach (FillerPresetViewModel filler in _fillerPresets.Where(f => f.FillerKind == FillerKind.Next))
+            {
+                <MudSelectItem Value="@filler">@filler.Name</MudSelectItem>
+            }
+        </MudSelect>
+    </MudStack>
+    <MudStack Row="true" Breakpoint="Breakpoint.SmAndDown" Class="form-field-stack gap-md-8 mb-5">
+        <div class="d-flex">
+            <MudText>Post-Roll Intro Bumper</MudText>
+        </div>
+        <MudSelect T="FillerPresetViewModel"
+                   @bind-value="_selectedItem.PostRollIntroFiller"
+                   HelperText="Plays once, before post-roll filler"
+                   Clearable="true">
+            @foreach (FillerPresetViewModel filler in _fillerPresets.Where(f => f.FillerKind == FillerKind.PostRollIntro))
+            {
+                <MudSelectItem Value="@filler">@filler.Name</MudSelectItem>
+            }
+        </MudSelect>
+    </MudStack>
+    <MudStack Row="true" Breakpoint="Breakpoint.SmAndDown" Class="form-field-stack gap-md-8 mb-5">
+        <div class="d-flex">
             <MudText>Post-Roll Filler</MudText>
         </div>
         <MudSelect T="FillerPresetViewModel"
@@ -947,6 +1003,10 @@
             GuideMode = item.GuideMode,
             PreRollFiller = item.PreRollFiller,
             MidRollFiller = item.MidRollFiller,
+            MidRollIntroFiller = item.MidRollIntroFiller,
+            MidRollOutroFiller = item.MidRollOutroFiller,
+            PostRollIntroFiller = item.PostRollIntroFiller,
+            NextFiller = item.NextFiller,
             PostRollFiller = item.PostRollFiller,
             TailFiller = item.TailFiller,
             FallbackFiller = item.FallbackFiller,
@@ -1024,6 +1084,10 @@
             GuideMode = item.GuideMode,
             PreRollFiller = item.PreRollFiller,
             MidRollFiller = item.MidRollFiller,
+            MidRollIntroFiller = item.MidRollIntroFiller,
+            MidRollOutroFiller = item.MidRollOutroFiller,
+            PostRollIntroFiller = item.PostRollIntroFiller,
+            NextFiller = item.NextFiller,
             PostRollFiller = item.PostRollFiller,
             TailFiller = item.TailFiller,
             FallbackFiller = item.FallbackFiller,
@@ -1114,7 +1178,13 @@
             item.PreferredAudioLanguageCode,
             item.PreferredAudioTitle,
             item.PreferredSubtitleLanguageCode,
-            item.SubtitleMode)).ToList();
+            item.SubtitleMode)
+        {
+            MidRollIntroFillerId = item.MidRollIntroFiller?.Id,
+            MidRollOutroFillerId = item.MidRollOutroFiller?.Id,
+            PostRollIntroFillerId = item.PostRollIntroFiller?.Id,
+            NextFillerId = item.NextFiller?.Id
+        }).ToList();
 
         Seq<BaseError> errorMessages = await Mediator.Send(new ReplaceProgramScheduleItems(Id, items), _cts.Token).Map(e => e.LeftToSeq());
 

@@ -331,6 +331,13 @@ public abstract class PlayoutModeSchedulerBase<T>(ILogger logger) : IPlayoutMode
             .Append(Optional(scheduleItem.PostRollFiller))
             .ToList();
 
+        // break bumpers play around mid-roll breaks and before post-roll; they are kept out of
+        // allFiller so they never take part in the pad/mid-roll conversions below
+        FillerPreset midRollIntro = scheduleItem.MidRollIntroFiller;
+        FillerPreset midRollOutro = scheduleItem.MidRollOutroFiller;
+        FillerPreset postRollIntro = scheduleItem.PostRollIntroFiller;
+        var postRollIntroAdded = false;
+
         // multiple pad-to-nearest-minute values are invalid; use no filler
         if (allFiller.Count(f => f.FillerMode == FillerMode.Pad && f.PadToNearestMinute.HasValue) > 1)
         {
@@ -501,78 +508,105 @@ public abstract class PlayoutModeSchedulerBase<T>(ILogger logger) : IPlayoutMode
                     continue;
                 }
 
-                switch (filler.FillerMode)
+                FillerKind midRollKind = scheduleItem.GuideMode == GuideMode.Filler
+                    ? FillerKind.GuideMode
+                    : FillerKind.MidRoll;
+
+                Func<List<PlayoutItem>> breakFiller = filler.FillerMode switch
                 {
-                    case FillerMode.Duration when filler.Duration.HasValue:
-                        IMediaCollectionEnumerator e1 = enumerators[CollectionKey.ForFillerPreset(filler)];
-                        for (var i = 0; i < filteredChapters.Count; i++)
-                        {
-                            result.Add(playoutItem.ForChapter(filteredChapters[i]));
-                            if (i < filteredChapters.Count - 1)
-                            {
-                                result.AddRange(
-                                    AddDurationFiller(
-                                        playoutBuilderState,
-                                        e1,
-                                        filler.Duration.Value,
-                                        scheduleItem.GuideMode == GuideMode.Filler
-                                            ? FillerKind.GuideMode
-                                            : FillerKind.MidRoll,
-                                        filler.AllowWatermarks,
-                                        warnings));
-                            }
-                        }
+                    FillerMode.Duration when filler.Duration.HasValue => () => AddDurationFiller(
+                        playoutBuilderState,
+                        enumerators[CollectionKey.ForFillerPreset(filler)],
+                        filler.Duration.Value,
+                        midRollKind,
+                        filler.AllowWatermarks,
+                        warnings),
+                    FillerMode.Count when filler.Count.HasValue => () => AddCountFiller(
+                        playoutBuilderState,
+                        scheduleItem,
+                        enumerators[CollectionKey.ForFillerPreset(filler)],
+                        filler.Count.Value,
+                        midRollKind,
+                        filler.AllowWatermarks,
+                        filler.Id,
+                        cancellationToken),
+                    FillerMode.RandomCount when filler.Count.HasValue => () => AddRandomCountFiller(
+                        playoutBuilderState,
+                        random,
+                        scheduleItem,
+                        enumerators[CollectionKey.ForFillerPreset(filler)],
+                        filler.Count.Value,
+                        midRollKind,
+                        filler.AllowWatermarks,
+                        filler.Id,
+                        cancellationToken),
+                    _ => null
+                };
 
-                        break;
-                    case FillerMode.Count when filler.Count.HasValue:
-                        IMediaCollectionEnumerator e2 = enumerators[CollectionKey.ForFillerPreset(filler)];
-                        for (var i = 0; i < filteredChapters.Count; i++)
-                        {
-                            result.Add(playoutItem.ForChapter(filteredChapters[i]));
-                            if (i < filteredChapters.Count - 1)
-                            {
-                                result.AddRange(
-                                    AddCountFiller(
-                                        playoutBuilderState,
-                                        scheduleItem,
-                                        e2,
-                                        filler.Count.Value,
-                                        scheduleItem.GuideMode == GuideMode.Filler
-                                            ? FillerKind.GuideMode
-                                            : FillerKind.MidRoll,
-                                        filler.AllowWatermarks,
-                                        filler.Id,
-                                        cancellationToken));
-                            }
-                        }
+                if (breakFiller is null)
+                {
+                    continue;
+                }
 
-                        break;
-                    case FillerMode.RandomCount when filler.Count.HasValue:
-                        IMediaCollectionEnumerator e3 = enumerators[CollectionKey.ForFillerPreset(filler)];
-                        for (var i = 0; i < filteredChapters.Count; i++)
-                        {
-                            result.Add(playoutItem.ForChapter(filteredChapters[i]));
-                            if (i < filteredChapters.Count - 1)
-                            {
-                                result.AddRange(
-                                    AddRandomCountFiller(
-                                        playoutBuilderState,
-                                        random,
-                                        scheduleItem,
-                                        e3,
-                                        filler.Count.Value,
-                                        scheduleItem.GuideMode == GuideMode.Filler
-                                            ? FillerKind.GuideMode
-                                            : FillerKind.MidRoll,
-                                        filler.AllowWatermarks,
-                                        filler.Id,
-                                        cancellationToken));
-                            }
-                        }
+                for (var i = 0; i < filteredChapters.Count; i++)
+                {
+                    result.Add(playoutItem.ForChapter(filteredChapters[i]));
+                    if (i < filteredChapters.Count - 1)
+                    {
+                        result.AddRange(
+                            AddBreakBumper(
+                                midRollIntro,
+                                FillerKind.MidRollIntro,
+                                playoutBuilderState,
+                                enumerators,
+                                scheduleItem,
+                                warnings,
+                                random,
+                                cancellationToken));
 
-                        break;
+                        result.AddRange(breakFiller());
+
+                        result.AddRange(
+                            AddBreakBumper(
+                                midRollOutro,
+                                FillerKind.MidRollOutro,
+                                playoutBuilderState,
+                                enumerators,
+                                scheduleItem,
+                                warnings,
+                                random,
+                                cancellationToken));
+                    }
                 }
             }
+        }
+
+        // up next plays once at the end of the program, ahead of the post-roll intro and post-roll filler
+        result.AddRange(
+            AddNextFiller(
+                scheduleItem.NextFiller,
+                playoutBuilderState,
+                enumerators,
+                scheduleItem,
+                warnings,
+                random,
+                cancellationToken));
+
+        // the post-roll intro bumper plays once, ahead of all post-roll filler
+        if (allFiller.Any(f => f.FillerKind == FillerKind.PostRoll && f.FillerMode != FillerMode.Pad &&
+                               HasFillerAmount(f)))
+        {
+            result.AddRange(
+                AddBreakBumper(
+                    postRollIntro,
+                    FillerKind.PostRollIntro,
+                    playoutBuilderState,
+                    enumerators,
+                    scheduleItem,
+                    warnings,
+                    random,
+                    cancellationToken));
+            postRollIntroAdded = true;
         }
 
         foreach (FillerPreset filler in allFiller.Filter(f =>
@@ -645,6 +679,53 @@ public abstract class PlayoutModeSchedulerBase<T>(ILogger logger) : IPlayoutMode
             if (result.All(pi => pi.MediaItemId != playoutItem.MediaItemId))
             {
                 totalDuration += TimeSpan.FromTicks(filteredChapters.Sum(c => (c.EndTime - c.StartTime).Ticks));
+            }
+
+            // break bumpers are part of the padded block, so they count toward the target time
+            var padMidRollBumpers = new List<(List<PlayoutItem> Intro, List<PlayoutItem> Outro)>();
+            List<PlayoutItem> padPostRollIntro = [];
+            if (fillerKind is FillerKind.MidRoll)
+            {
+                for (var b = 0; b < filteredChapters.Count - 1; b++)
+                {
+                    List<PlayoutItem> intro = AddBreakBumper(
+                        midRollIntro,
+                        FillerKind.MidRollIntro,
+                        playoutBuilderState,
+                        enumerators,
+                        scheduleItem,
+                        warnings,
+                        random,
+                        cancellationToken);
+
+                    List<PlayoutItem> outro = AddBreakBumper(
+                        midRollOutro,
+                        FillerKind.MidRollOutro,
+                        playoutBuilderState,
+                        enumerators,
+                        scheduleItem,
+                        warnings,
+                        random,
+                        cancellationToken);
+
+                    padMidRollBumpers.Add((intro, outro));
+                    totalDuration += TotalDuration(intro) + TotalDuration(outro);
+                }
+            }
+            else if (fillerKind is FillerKind.PostRoll && !postRollIntroAdded)
+            {
+                padPostRollIntro = AddBreakBumper(
+                    postRollIntro,
+                    FillerKind.PostRollIntro,
+                    playoutBuilderState,
+                    enumerators,
+                    scheduleItem,
+                    warnings,
+                    random,
+                    cancellationToken);
+
+                totalDuration += TotalDuration(padPostRollIntro);
+                postRollIntroAdded = true;
             }
 
             int currentMinute = (playoutItem.StartOffset + totalDuration).Minute;
@@ -724,14 +805,22 @@ public abstract class PlayoutModeSchedulerBase<T>(ILogger logger) : IPlayoutMode
                     TimeSpan filled = TimeSpan.Zero;
 
                     // remove post-roll to add after mid-roll/content
-                    var postRoll = result.Where(i => i.FillerKind == FillerKind.PostRoll).ToList();
-                    result.RemoveAll(i => i.FillerKind == FillerKind.PostRoll);
+                    var postRoll = result
+                        .Where(i => i.FillerKind is FillerKind.Next or FillerKind.PostRollIntro or FillerKind.PostRoll)
+                        .ToList();
+                    result.RemoveAll(i =>
+                        i.FillerKind is FillerKind.Next or FillerKind.PostRollIntro or FillerKind.PostRoll);
 
                     for (var i = 0; i < filteredChapters.Count; i++)
                     {
                         result.Add(playoutItem.ForChapter(filteredChapters[i]));
                         if (i < filteredChapters.Count - 1)
                         {
+                            if (i < padMidRollBumpers.Count)
+                            {
+                                result.AddRange(padMidRollBumpers[i].Intro);
+                            }
+
                             TimeSpan current = TimeSpan.Zero;
                             while (current < average && filled < remainingToFill)
                             {
@@ -765,6 +854,11 @@ public abstract class PlayoutModeSchedulerBase<T>(ILogger logger) : IPlayoutMode
                                     }
                                 }
                             }
+
+                            if (i < padMidRollBumpers.Count)
+                            {
+                                result.AddRange(padMidRollBumpers[i].Outro);
+                            }
                         }
                     }
 
@@ -772,6 +866,7 @@ public abstract class PlayoutModeSchedulerBase<T>(ILogger logger) : IPlayoutMode
 
                     break;
                 case FillerKind.PostRoll:
+                    result.AddRange(padPostRollIntro);
                     IMediaCollectionEnumerator post1 = enumerators[CollectionKey.ForFillerPreset(padFiller)];
                     result.AddRange(
                         AddDurationFiller(
@@ -810,6 +905,104 @@ public abstract class PlayoutModeSchedulerBase<T>(ILogger logger) : IPlayoutMode
         }
 
         return result;
+    }
+
+    private static bool HasFillerAmount(FillerPreset filler) => filler.FillerMode switch
+    {
+        FillerMode.Duration => filler.Duration.HasValue,
+        FillerMode.Count or FillerMode.RandomCount => filler.Count.HasValue,
+        _ => false
+    };
+
+    private static TimeSpan TotalDuration(List<PlayoutItem> items) =>
+        TimeSpan.FromTicks(items.Sum(pi => (pi.Finish - pi.Start).Ticks));
+
+    // plays one break bumper slot (mid-roll intro/outro, post-roll intro); a bumper preset in pad
+    // mode has no amount of its own, so it plays a single item
+    private List<PlayoutItem> AddBreakBumper(
+        FillerPreset bumper,
+        FillerKind bumperKind,
+        PlayoutBuilderState playoutBuilderState,
+        Dictionary<CollectionKey, IMediaCollectionEnumerator> enumerators,
+        ProgramScheduleItem scheduleItem,
+        PlayoutBuildWarnings warnings,
+        Random random,
+        CancellationToken cancellationToken)
+    {
+        if (bumper is null ||
+            !enumerators.TryGetValue(CollectionKey.ForFillerPreset(bumper), out IMediaCollectionEnumerator enumerator))
+        {
+            return [];
+        }
+
+        FillerKind fillerKind = scheduleItem.GuideMode == GuideMode.Filler ? FillerKind.GuideMode : bumperKind;
+
+        return bumper.FillerMode switch
+        {
+            FillerMode.Duration when bumper.Duration.HasValue => AddDurationFiller(
+                playoutBuilderState,
+                enumerator,
+                bumper.Duration.Value,
+                fillerKind,
+                bumper.AllowWatermarks,
+                warnings),
+            FillerMode.RandomCount when bumper.Count.HasValue => AddRandomCountFiller(
+                playoutBuilderState,
+                random,
+                scheduleItem,
+                enumerator,
+                bumper.Count.Value,
+                fillerKind,
+                bumper.AllowWatermarks,
+                bumper.Id,
+                cancellationToken),
+            _ => AddCountFiller(
+                playoutBuilderState,
+                scheduleItem,
+                enumerator,
+                bumper.FillerMode == FillerMode.Count && bumper.Count.HasValue ? bumper.Count.Value : 1,
+                fillerKind,
+                bumper.AllowWatermarks,
+                bumper.Id,
+                cancellationToken)
+        };
+    }
+
+    // up next filler; its preset's graphics element (e.g. "Up Next: {{ Epg[1].Title }}") is drawn over every item
+    private List<PlayoutItem> AddNextFiller(
+        FillerPreset nextFiller,
+        PlayoutBuilderState playoutBuilderState,
+        Dictionary<CollectionKey, IMediaCollectionEnumerator> enumerators,
+        ProgramScheduleItem scheduleItem,
+        PlayoutBuildWarnings warnings,
+        Random random,
+        CancellationToken cancellationToken)
+    {
+        List<PlayoutItem> items = AddBreakBumper(
+            nextFiller,
+            FillerKind.Next,
+            playoutBuilderState,
+            enumerators,
+            scheduleItem,
+            warnings,
+            random,
+            cancellationToken);
+
+        foreach (int graphicsElementId in Optional(nextFiller?.GraphicsElementId))
+        {
+            foreach (PlayoutItem item in items)
+            {
+                item.PlayoutItemGraphicsElements ??= [];
+                item.PlayoutItemGraphicsElements.Add(
+                    new PlayoutItemGraphicsElement
+                    {
+                        PlayoutItem = item,
+                        GraphicsElementId = graphicsElementId
+                    });
+            }
+        }
+
+        return items;
     }
 
     private List<PlayoutItem> AddCountFiller(

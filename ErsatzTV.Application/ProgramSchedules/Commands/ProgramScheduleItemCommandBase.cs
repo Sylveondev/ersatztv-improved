@@ -43,6 +43,24 @@ public abstract class ProgramScheduleItemCommandBase
             return BaseError.New("Fallback filler is required when padding");
         }
 
+        var bumperIds = Optional(item.MidRollIntroFillerId)
+            .Append(Optional(item.MidRollOutroFillerId))
+            .Append(Optional(item.PostRollIntroFillerId))
+            .Append(Optional(item.NextFillerId))
+            .ToList();
+
+        if (bumperIds.Count > 0)
+        {
+            List<FillerPreset> bumpers = await dbContext.FillerPresets
+                .Filter(fp => bumperIds.Contains(fp.Id))
+                .ToListAsync();
+
+            if (bumpers.Any(fp => fp.FillerMode == FillerMode.Pad))
+            {
+                return BaseError.New("Break bumper and up next filler cannot use pad mode");
+            }
+        }
+
         return programSchedule;
     }
 
@@ -236,6 +254,10 @@ public abstract class ProgramScheduleItemCommandBase
                 PreRollFillerId = item.PreRollFillerId,
                 MidRollFillerId = item.MidRollFillerId,
                 PostRollFillerId = item.PostRollFillerId,
+                MidRollIntroFillerId = item.MidRollIntroFillerId,
+                MidRollOutroFillerId = item.MidRollOutroFillerId,
+                PostRollIntroFillerId = item.PostRollIntroFillerId,
+                NextFillerId = item.NextFillerId,
                 TailFillerId = item.TailFillerId,
                 FallbackFillerId = item.FallbackFillerId,
                 PreferredAudioLanguageCode = item.PreferredAudioLanguageCode,
@@ -269,6 +291,10 @@ public abstract class ProgramScheduleItemCommandBase
                 PreRollFillerId = item.PreRollFillerId,
                 MidRollFillerId = item.MidRollFillerId,
                 PostRollFillerId = item.PostRollFillerId,
+                MidRollIntroFillerId = item.MidRollIntroFillerId,
+                MidRollOutroFillerId = item.MidRollOutroFillerId,
+                PostRollIntroFillerId = item.PostRollIntroFillerId,
+                NextFillerId = item.NextFillerId,
                 TailFillerId = item.TailFillerId,
                 FallbackFillerId = item.FallbackFillerId,
                 PreferredAudioLanguageCode = item.PreferredAudioLanguageCode,
@@ -304,6 +330,10 @@ public abstract class ProgramScheduleItemCommandBase
                 PreRollFillerId = item.PreRollFillerId,
                 MidRollFillerId = item.MidRollFillerId,
                 PostRollFillerId = item.PostRollFillerId,
+                MidRollIntroFillerId = item.MidRollIntroFillerId,
+                MidRollOutroFillerId = item.MidRollOutroFillerId,
+                PostRollIntroFillerId = item.PostRollIntroFillerId,
+                NextFillerId = item.NextFillerId,
                 TailFillerId = item.TailFillerId,
                 FallbackFillerId = item.FallbackFillerId,
                 PreferredAudioLanguageCode = item.PreferredAudioLanguageCode,
@@ -342,6 +372,10 @@ public abstract class ProgramScheduleItemCommandBase
                 PreRollFillerId = item.PreRollFillerId,
                 MidRollFillerId = item.MidRollFillerId,
                 PostRollFillerId = item.PostRollFillerId,
+                MidRollIntroFillerId = item.MidRollIntroFillerId,
+                MidRollOutroFillerId = item.MidRollOutroFillerId,
+                PostRollIntroFillerId = item.PostRollIntroFillerId,
+                NextFillerId = item.NextFillerId,
                 TailFillerId = item.TailFillerId,
                 FallbackFillerId = item.FallbackFillerId,
                 PreferredAudioLanguageCode = item.PreferredAudioLanguageCode,

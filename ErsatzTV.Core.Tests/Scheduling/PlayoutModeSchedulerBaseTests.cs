@@ -808,6 +808,282 @@ public class PlayoutModeSchedulerBaseTests : SchedulerTestBase
         }
 
         [Test]
+        public void Should_Schedule_Break_Bumpers_Around_Mid_Roll_And_Before_Post_Roll()
+        {
+            Collection content = TwoItemCollection(1, 2, TimeSpan.FromHours(1));
+            Collection midRoll = TwoItemCollection(3, 4, TimeSpan.FromMinutes(5));
+            Collection postRoll = TwoItemCollection(5, 6, TimeSpan.FromMinutes(5));
+            Collection intro = TwoItemCollection(7, 8, TimeSpan.FromMinutes(1));
+            Collection outro = TwoItemCollection(9, 10, TimeSpan.FromMinutes(1));
+            Collection postIntro = TwoItemCollection(11, 12, TimeSpan.FromMinutes(1));
+
+            var scheduleItem = new ProgramScheduleItemOne
+            {
+                Id = 1,
+                Index = 1,
+                Collection = content,
+                CollectionId = content.Id,
+                StartTime = null,
+                PlaybackOrder = PlaybackOrder.Chronological,
+                MidRollFiller = new FillerPreset
+                {
+                    FillerKind = FillerKind.MidRoll, FillerMode = FillerMode.Count, Count = 1,
+                    CollectionId = 3, Collection = midRoll
+                },
+                PostRollFiller = new FillerPreset
+                {
+                    FillerKind = FillerKind.PostRoll, FillerMode = FillerMode.Count, Count = 1,
+                    CollectionId = 5, Collection = postRoll
+                },
+                MidRollIntroFiller = new FillerPreset
+                {
+                    FillerKind = FillerKind.MidRollIntro, FillerMode = FillerMode.Count, Count = 1,
+                    CollectionId = 7, Collection = intro
+                },
+                MidRollOutroFiller = new FillerPreset
+                {
+                    FillerKind = FillerKind.MidRollOutro, FillerMode = FillerMode.Count, Count = 1,
+                    CollectionId = 9, Collection = outro
+                },
+                PostRollIntroFiller = new FillerPreset
+                {
+                    FillerKind = FillerKind.PostRollIntro, FillerMode = FillerMode.Count, Count = 1,
+                    CollectionId = 11, Collection = postIntro
+                }
+            };
+
+            var scheduleItemsEnumerator = new OrderedScheduleItemsEnumerator(
+                new List<ProgramScheduleItem> { scheduleItem },
+                new CollectionEnumeratorState());
+
+            PlayoutBuilderState startState = StartState(scheduleItemsEnumerator);
+
+            Dictionary<CollectionKey, IMediaCollectionEnumerator> enumerators = CollectionEnumerators(
+                scheduleItem,
+                new ChronologicalMediaCollectionEnumerator(content.MediaItems, new CollectionEnumeratorState()));
+
+            foreach ((FillerPreset preset, Collection collection) in new[]
+                     {
+                         (scheduleItem.MidRollFiller, midRoll),
+                         (scheduleItem.PostRollFiller, postRoll),
+                         (scheduleItem.MidRollIntroFiller, intro),
+                         (scheduleItem.MidRollOutroFiller, outro),
+                         (scheduleItem.PostRollIntroFiller, postIntro)
+                     })
+            {
+                enumerators.Add(
+                    CollectionKey.ForFillerPreset(preset),
+                    new ChronologicalMediaCollectionEnumerator(collection.MediaItems, new CollectionEnumeratorState()));
+            }
+
+            List<PlayoutItem> playoutItems = _scheduler
+                .AddFiller(
+                    startState,
+                    enumerators,
+                    scheduleItem,
+                    new PlayoutItem
+                    {
+                        MediaItemId = 1,
+                        Start = startState.CurrentTime.UtcDateTime,
+                        Finish = startState.CurrentTime.AddHours(1).UtcDateTime
+                    },
+                    new List<MediaChapter>
+                    {
+                        new() { StartTime = TimeSpan.Zero, EndTime = TimeSpan.FromMinutes(6) },
+                        new() { StartTime = TimeSpan.FromMinutes(6), EndTime = TimeSpan.FromMinutes(60) }
+                    },
+                    new PlayoutBuildWarnings(),
+                    new Random(),
+                    _cancellationToken);
+
+            playoutItems.Map(i => i.MediaItemId).ToList().ShouldBe([1, 7, 3, 9, 1, 11, 5]);
+            playoutItems.Map(i => i.FillerKind).ToList().ShouldBe(
+            [
+                FillerKind.None, FillerKind.MidRollIntro, FillerKind.MidRoll, FillerKind.MidRollOutro,
+                FillerKind.None, FillerKind.PostRollIntro, FillerKind.PostRoll
+            ]);
+
+            playoutItems[1].StartOffset.ShouldBe(startState.CurrentTime + TimeSpan.FromMinutes(6));
+            playoutItems[2].StartOffset.ShouldBe(startState.CurrentTime + TimeSpan.FromMinutes(7));
+            playoutItems[3].StartOffset.ShouldBe(startState.CurrentTime + TimeSpan.FromMinutes(12));
+            playoutItems[4].StartOffset.ShouldBe(startState.CurrentTime + TimeSpan.FromMinutes(13));
+            playoutItems[5].StartOffset.ShouldBe(startState.CurrentTime + TimeSpan.FromMinutes(67));
+            playoutItems[6].StartOffset.ShouldBe(startState.CurrentTime + TimeSpan.FromMinutes(68));
+        }
+
+        [Test]
+        public void Should_Count_Break_Bumpers_When_Padding_Mid_Roll()
+        {
+            // content 45 min + post-roll 5 + intro 2.5 + outro 2.5 = 55 min, so padding to 60 needs one 5 min item
+            Collection content = TwoItemCollection(1, 2, TimeSpan.FromMinutes(45));
+            Collection midRoll = TwoItemCollection(3, 4, TimeSpan.FromMinutes(5));
+            Collection postRoll = TwoItemCollection(5, 6, TimeSpan.FromMinutes(5));
+            Collection intro = TwoItemCollection(7, 8, TimeSpan.FromSeconds(150));
+            Collection outro = TwoItemCollection(9, 10, TimeSpan.FromSeconds(150));
+
+            var scheduleItem = new ProgramScheduleItemOne
+            {
+                Id = 1,
+                Index = 1,
+                Collection = content,
+                CollectionId = content.Id,
+                StartTime = null,
+                PlaybackOrder = PlaybackOrder.Chronological,
+                MidRollFiller = new FillerPreset
+                {
+                    FillerKind = FillerKind.MidRoll, FillerMode = FillerMode.Pad, PadToNearestMinute = 60,
+                    CollectionId = 3, Collection = midRoll
+                },
+                PostRollFiller = new FillerPreset
+                {
+                    FillerKind = FillerKind.PostRoll, FillerMode = FillerMode.Count, Count = 1,
+                    CollectionId = 5, Collection = postRoll
+                },
+                MidRollIntroFiller = new FillerPreset
+                {
+                    FillerKind = FillerKind.MidRollIntro, FillerMode = FillerMode.Count, Count = 1,
+                    CollectionId = 7, Collection = intro
+                },
+                MidRollOutroFiller = new FillerPreset
+                {
+                    FillerKind = FillerKind.MidRollOutro, FillerMode = FillerMode.Count, Count = 1,
+                    CollectionId = 9, Collection = outro
+                }
+            };
+
+            var scheduleItemsEnumerator = new OrderedScheduleItemsEnumerator(
+                new List<ProgramScheduleItem> { scheduleItem },
+                new CollectionEnumeratorState());
+
+            PlayoutBuilderState startState = StartState(scheduleItemsEnumerator);
+
+            Dictionary<CollectionKey, IMediaCollectionEnumerator> enumerators = CollectionEnumerators(
+                scheduleItem,
+                new ChronologicalMediaCollectionEnumerator(content.MediaItems, new CollectionEnumeratorState()));
+
+            foreach ((FillerPreset preset, Collection collection) in new[]
+                     {
+                         (scheduleItem.MidRollFiller, midRoll),
+                         (scheduleItem.PostRollFiller, postRoll),
+                         (scheduleItem.MidRollIntroFiller, intro),
+                         (scheduleItem.MidRollOutroFiller, outro)
+                     })
+            {
+                enumerators.Add(
+                    CollectionKey.ForFillerPreset(preset),
+                    new ChronologicalMediaCollectionEnumerator(collection.MediaItems, new CollectionEnumeratorState()));
+            }
+
+            List<PlayoutItem> playoutItems = _scheduler
+                .AddFiller(
+                    startState,
+                    enumerators,
+                    scheduleItem,
+                    new PlayoutItem
+                    {
+                        MediaItemId = 1,
+                        Start = startState.CurrentTime.UtcDateTime,
+                        Finish = startState.CurrentTime.AddMinutes(45).UtcDateTime
+                    },
+                    new List<MediaChapter>
+                    {
+                        new() { StartTime = TimeSpan.Zero, EndTime = TimeSpan.FromMinutes(6) },
+                        new() { StartTime = TimeSpan.FromMinutes(6), EndTime = TimeSpan.FromMinutes(45) }
+                    },
+                    new PlayoutBuildWarnings(),
+                    new Random(),
+                    _cancellationToken);
+
+            playoutItems.Map(i => i.MediaItemId).ToList().ShouldBe([1, 7, 3, 9, 1, 5]);
+            playoutItems[1].StartOffset.ShouldBe(startState.CurrentTime + TimeSpan.FromMinutes(6));
+            playoutItems[2].StartOffset.ShouldBe(startState.CurrentTime + TimeSpan.FromSeconds(510));
+            playoutItems[3].StartOffset.ShouldBe(startState.CurrentTime + TimeSpan.FromSeconds(810));
+            playoutItems[4].StartOffset.ShouldBe(startState.CurrentTime + TimeSpan.FromMinutes(16));
+            playoutItems[5].StartOffset.ShouldBe(startState.CurrentTime + TimeSpan.FromMinutes(55));
+            playoutItems[5].FinishOffset.ShouldBe(startState.CurrentTime + TimeSpan.FromMinutes(60));
+        }
+
+        [Test]
+        public void Should_Schedule_Up_Next_Before_Post_Roll_With_Overlay()
+        {
+            Collection content = TwoItemCollection(1, 2, TimeSpan.FromMinutes(30));
+            Collection postRoll = TwoItemCollection(5, 6, TimeSpan.FromMinutes(5));
+            Collection postIntro = TwoItemCollection(11, 12, TimeSpan.FromMinutes(1));
+            Collection next = TwoItemCollection(13, 14, TimeSpan.FromSeconds(20));
+
+            var scheduleItem = new ProgramScheduleItemOne
+            {
+                Id = 1,
+                Index = 1,
+                Collection = content,
+                CollectionId = content.Id,
+                StartTime = null,
+                PlaybackOrder = PlaybackOrder.Chronological,
+                PostRollFiller = new FillerPreset
+                {
+                    FillerKind = FillerKind.PostRoll, FillerMode = FillerMode.Count, Count = 1,
+                    CollectionId = 5, Collection = postRoll
+                },
+                PostRollIntroFiller = new FillerPreset
+                {
+                    FillerKind = FillerKind.PostRollIntro, FillerMode = FillerMode.Count, Count = 1,
+                    CollectionId = 11, Collection = postIntro
+                },
+                NextFiller = new FillerPreset
+                {
+                    FillerKind = FillerKind.Next, FillerMode = FillerMode.Count, Count = 1,
+                    CollectionId = 13, Collection = next, GraphicsElementId = 42
+                }
+            };
+
+            var scheduleItemsEnumerator = new OrderedScheduleItemsEnumerator(
+                new List<ProgramScheduleItem> { scheduleItem },
+                new CollectionEnumeratorState());
+
+            PlayoutBuilderState startState = StartState(scheduleItemsEnumerator);
+
+            Dictionary<CollectionKey, IMediaCollectionEnumerator> enumerators = CollectionEnumerators(
+                scheduleItem,
+                new ChronologicalMediaCollectionEnumerator(content.MediaItems, new CollectionEnumeratorState()));
+
+            foreach ((FillerPreset preset, Collection collection) in new[]
+                     {
+                         (scheduleItem.PostRollFiller, postRoll),
+                         (scheduleItem.PostRollIntroFiller, postIntro),
+                         (scheduleItem.NextFiller, next)
+                     })
+            {
+                enumerators.Add(
+                    CollectionKey.ForFillerPreset(preset),
+                    new ChronologicalMediaCollectionEnumerator(collection.MediaItems, new CollectionEnumeratorState()));
+            }
+
+            List<PlayoutItem> playoutItems = _scheduler
+                .AddFiller(
+                    startState,
+                    enumerators,
+                    scheduleItem,
+                    new PlayoutItem
+                    {
+                        MediaItemId = 1,
+                        Start = startState.CurrentTime.UtcDateTime,
+                        Finish = startState.CurrentTime.AddMinutes(30).UtcDateTime
+                    },
+                    new List<MediaChapter>(),
+                    new PlayoutBuildWarnings(),
+                    new Random(),
+                    _cancellationToken);
+
+            playoutItems.Map(i => i.MediaItemId).ToList().ShouldBe([1, 13, 11, 5]);
+            playoutItems[1].FillerKind.ShouldBe(FillerKind.Next);
+            playoutItems[1].StartOffset.ShouldBe(startState.CurrentTime + TimeSpan.FromMinutes(30));
+            playoutItems[1].PlayoutItemGraphicsElements.Count.ShouldBe(1);
+            playoutItems[1].PlayoutItemGraphicsElements[0].GraphicsElementId.ShouldBe(42);
+            playoutItems[2].StartOffset.ShouldBe(startState.CurrentTime + TimeSpan.FromSeconds(1820));
+            playoutItems[3].StartOffset.ShouldBe(startState.CurrentTime + TimeSpan.FromSeconds(1880));
+        }
+
+        [Test]
         public void Should_Schedule_Multiple_Fallback_Items_For_Pad_Gap()
         {
             // content 45 min, post roll pad to 60 with an empty collection, remaining 15 min filled by 2 min fallback items

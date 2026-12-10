@@ -2,6 +2,7 @@
 @page "/media/filler/presets/add"
 @using ErsatzTV.Application.Artists
 @using ErsatzTV.Application.Filler
+@using ErsatzTV.Application.Graphics
 @using ErsatzTV.Application.MediaCollections
 @using ErsatzTV.Application.MediaItems
 @using ErsatzTV.Application.Television
@@ -36,10 +37,31 @@
                     <MudSelectItem Value="@(FillerKind.PreRoll)">Pre-Roll</MudSelectItem>
                     <MudSelectItem Value="@(FillerKind.MidRoll)">Mid-Roll</MudSelectItem>
                     <MudSelectItem Value="@(FillerKind.PostRoll)">Post-Roll</MudSelectItem>
+                    <MudSelectItem Value="@(FillerKind.MidRollIntro)">Mid-Roll Intro (Bumper)</MudSelectItem>
+                    <MudSelectItem Value="@(FillerKind.MidRollOutro)">Mid-Roll Outro (Bumper)</MudSelectItem>
+                    <MudSelectItem Value="@(FillerKind.PostRollIntro)">Post-Roll Intro (Bumper)</MudSelectItem>
+                    <MudSelectItem Value="@(FillerKind.Next)">Up Next</MudSelectItem>
                     <MudSelectItem Value="@(FillerKind.Tail)">Tail</MudSelectItem>
                     <MudSelectItem Value="@(FillerKind.Fallback)">Fallback</MudSelectItem>
                 </MudSelect>
             </MudStack>
+            @if (_model.FillerKind is FillerKind.Next)
+            {
+                <MudStack Row="true" Breakpoint="Breakpoint.SmAndDown" Class="form-field-stack gap-md-8 mb-5">
+                    <div class="d-flex">
+                        <MudText>Overlay</MudText>
+                    </div>
+                    <MudSelect T="GraphicsElementViewModel"
+                               @bind-Value="_model.GraphicsElement"
+                               Clearable="true"
+                               HelperText="Graphics element drawn over the up next filler, e.g. a text element using {{ Epg[1].Title }} with epg_entries: 2">
+                        @foreach (GraphicsElementViewModel graphicsElement in _graphicsElements)
+                        {
+                            <MudSelectItem Value="@graphicsElement">@graphicsElement.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudStack>
+            }
             <MudStack Row="true" Breakpoint="Breakpoint.SmAndDown" Class="form-field-stack gap-md-8 mb-5">
                 <div class="d-flex">
                     <MudText>Mode</MudText>
@@ -48,7 +70,10 @@
                            Disabled="@(_model.FillerKind is FillerKind.Fallback or FillerKind.Tail || _model.CollectionType is CollectionType.Playlist)">
                     <MudSelectItem Value="@(FillerMode.Duration)">Duration</MudSelectItem>
                     <MudSelectItem Value="@(FillerMode.Count)">Count</MudSelectItem>
-                    <MudSelectItem Value="@(FillerMode.Pad)">Pad</MudSelectItem>
+                    @if (_model.FillerKind is not (FillerKind.MidRollIntro or FillerKind.MidRollOutro or FillerKind.PostRollIntro or FillerKind.Next))
+                    {
+                        <MudSelectItem Value="@(FillerMode.Pad)">Pad</MudSelectItem>
+                    }
                     <MudSelectItem Value="@(FillerMode.RandomCount)">Random Count</MudSelectItem>
                 </MudSelect>
             </MudStack>
@@ -291,6 +316,7 @@
     private readonly List<NamedMediaItemViewModel> _artists = [];
     private readonly List<PlaylistGroupViewModel> _playlistGroups = [];
     private readonly List<PlaylistViewModel> _playlists = [];
+    private readonly List<GraphicsElementViewModel> _graphicsElements = [];
 
     private PlaylistGroupViewModel _selectedPlaylistGroup;
 
@@ -342,6 +368,11 @@
             _playlistGroups.Clear();
             _playlistGroups.AddRange(await Mediator.Send(new GetAllPlaylistGroups(), token));
 
+            _graphicsElements.Clear();
+            _graphicsElements.AddRange(
+                await Mediator.Send(new GetAllGraphicsElements(), token)
+                    .Map(list => list.OrderBy(vm => vm.Name, StringComparer.CurrentCultureIgnoreCase).ToList()));
+
             if (IsEdit)
             {
                 Option<FillerPresetViewModel> maybeFillerPreset = await Mediator.Send(new GetFillerPresetById(Id), token);
@@ -371,6 +402,9 @@
                     _model.Expression = fillerPreset.Expression;
                     _model.UseChaptersAsMediaItems = fillerPreset.UseChaptersAsMediaItems;
                     _model.Playlist = fillerPreset.Playlist;
+                    _model.GraphicsElement = fillerPreset.GraphicsElementId.HasValue
+                        ? _graphicsElements.Find(ge => ge.Id == fillerPreset.GraphicsElementId.Value)
+                        : null;
                 });
             }
             else

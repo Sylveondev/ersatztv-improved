@@ -840,6 +840,9 @@ namespace ErsatzTV.Infrastructure.Sqlite.Migrations
                     b.Property<int>("FillerMode")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("GraphicsElementId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int?>("MediaItemId")
                         .HasColumnType("INTEGER");
 
@@ -866,6 +869,8 @@ namespace ErsatzTV.Infrastructure.Sqlite.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CollectionId");
+
+                    b.HasIndex("GraphicsElementId");
 
                     b.HasIndex("MediaItemId");
 
@@ -1893,6 +1898,9 @@ namespace ErsatzTV.Infrastructure.Sqlite.Migrations
                     b.Property<int?>("ProgramScheduleId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("RestartScheduleEachDay")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("ScheduleFile")
                         .HasColumnType("TEXT");
 
@@ -2353,6 +2361,15 @@ namespace ErsatzTV.Infrastructure.Sqlite.Migrations
                     b.Property<int?>("MidRollFillerId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("MidRollIntroFillerId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("MidRollOutroFillerId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("NextFillerId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int?>("MultiCollectionId")
                         .HasColumnType("INTEGER");
 
@@ -2363,6 +2380,9 @@ namespace ErsatzTV.Infrastructure.Sqlite.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<int?>("PostRollFillerId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("PostRollIntroFillerId")
                         .HasColumnType("INTEGER");
 
                     b.Property<int?>("PreRollFillerId")
@@ -2411,11 +2431,19 @@ namespace ErsatzTV.Infrastructure.Sqlite.Migrations
 
                     b.HasIndex("MidRollFillerId");
 
+                    b.HasIndex("MidRollIntroFillerId");
+
+                    b.HasIndex("MidRollOutroFillerId");
+
+                    b.HasIndex("NextFillerId");
+
                     b.HasIndex("MultiCollectionId");
 
                     b.HasIndex("PlaylistId");
 
                     b.HasIndex("PostRollFillerId");
+
+                    b.HasIndex("PostRollIntroFillerId");
 
                     b.HasIndex("PreRollFillerId");
 
@@ -4538,6 +4566,11 @@ namespace ErsatzTV.Infrastructure.Sqlite.Migrations
                         .HasForeignKey("CollectionId")
                         .OnDelete(DeleteBehavior.Cascade);
 
+                    b.HasOne("ErsatzTV.Core.Domain.GraphicsElement", "GraphicsElement")
+                        .WithMany()
+                        .HasForeignKey("GraphicsElementId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("ErsatzTV.Core.Domain.MediaItem", "MediaItem")
                         .WithMany()
                         .HasForeignKey("MediaItemId")
@@ -4559,6 +4592,8 @@ namespace ErsatzTV.Infrastructure.Sqlite.Migrations
                         .OnDelete(DeleteBehavior.Cascade);
 
                     b.Navigation("Collection");
+
+                    b.Navigation("GraphicsElement");
 
                     b.Navigation("MediaItem");
 
@@ -5334,6 +5369,21 @@ namespace ErsatzTV.Infrastructure.Sqlite.Migrations
                         .HasForeignKey("MidRollFillerId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("ErsatzTV.Core.Domain.Filler.FillerPreset", "MidRollIntroFiller")
+                        .WithMany()
+                        .HasForeignKey("MidRollIntroFillerId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ErsatzTV.Core.Domain.Filler.FillerPreset", "MidRollOutroFiller")
+                        .WithMany()
+                        .HasForeignKey("MidRollOutroFillerId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ErsatzTV.Core.Domain.Filler.FillerPreset", "NextFiller")
+                        .WithMany()
+                        .HasForeignKey("NextFillerId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("ErsatzTV.Core.Domain.MultiCollection", "MultiCollection")
                         .WithMany()
                         .HasForeignKey("MultiCollectionId")
@@ -5347,6 +5397,11 @@ namespace ErsatzTV.Infrastructure.Sqlite.Migrations
                     b.HasOne("ErsatzTV.Core.Domain.Filler.FillerPreset", "PostRollFiller")
                         .WithMany()
                         .HasForeignKey("PostRollFillerId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ErsatzTV.Core.Domain.Filler.FillerPreset", "PostRollIntroFiller")
+                        .WithMany()
+                        .HasForeignKey("PostRollIntroFillerId")
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("ErsatzTV.Core.Domain.Filler.FillerPreset", "PreRollFiller")
@@ -5382,11 +5437,19 @@ namespace ErsatzTV.Infrastructure.Sqlite.Migrations
 
                     b.Navigation("MidRollFiller");
 
+                    b.Navigation("MidRollIntroFiller");
+
+                    b.Navigation("MidRollOutroFiller");
+
+                    b.Navigation("NextFiller");
+
                     b.Navigation("MultiCollection");
 
                     b.Navigation("Playlist");
 
                     b.Navigation("PostRollFiller");
+
+                    b.Navigation("PostRollIntroFiller");
 
                     b.Navigation("PreRollFiller");
 

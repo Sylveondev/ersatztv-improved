@@ -42,7 +42,16 @@ public record ReplaceProgramScheduleItem(
     string PreferredAudioLanguageCode,
     string PreferredAudioTitle,
     string PreferredSubtitleLanguageCode,
-    ChannelSubtitleMode? SubtitleMode) : IProgramScheduleItemRequest;
+    ChannelSubtitleMode? SubtitleMode) : IProgramScheduleItemRequest
+{
+    // break bumpers
+    public int? MidRollIntroFillerId { get; init; }
+    public int? MidRollOutroFillerId { get; init; }
+    public int? PostRollIntroFillerId { get; init; }
+
+    // up next
+    public int? NextFillerId { get; init; }
+}
 
 public record ReplaceProgramScheduleItems(int ProgramScheduleId, List<ReplaceProgramScheduleItem> Items) : IRequest<
     Either<BaseError, IEnumerable<ProgramScheduleItemViewModel>>>;

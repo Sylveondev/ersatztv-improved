@@ -20,4 +20,8 @@ public record FillerPresetViewModel(
     int? SmartCollectionId,
     PlaylistViewModel Playlist,
     string Expression,
-    bool UseChaptersAsMediaItems);
+    bool UseChaptersAsMediaItems)
+{
+    // up next filler overlay
+    public int? GraphicsElementId { get; init; }
+}

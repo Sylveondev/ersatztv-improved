@@ -16,6 +16,35 @@ public class GraphicsElementSelector(IDecoSelector decoSelector, ILogger<Graphic
         DateTimeOffset now,
         bool shouldLogMessages)
     {
+        List<PlayoutItemGraphicsElement> result = SelectDecoAndItemGraphicsElements(
+            channel,
+            playoutItem,
+            now,
+            shouldLogMessages);
+
+        // up next filler exists to show its overlay, so decos that turn graphics off during filler don't hide it
+        if (playoutItem.FillerKind is FillerKind.Next &&
+            channel.StreamingMode != StreamingMode.HttpLiveStreamingDirect)
+        {
+            foreach (PlayoutItemGraphicsElement element in playoutItem.PlayoutItemGraphicsElements ?? [])
+            {
+                int? elementId = element.GraphicsElement?.Id ?? element.GraphicsElementId;
+                if (result.All(r => (r.GraphicsElement?.Id ?? r.GraphicsElementId) != elementId))
+                {
+                    result.Add(element);
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private List<PlayoutItemGraphicsElement> SelectDecoAndItemGraphicsElements(
+        Channel channel,
+        PlayoutItem playoutItem,
+        DateTimeOffset now,
+        bool shouldLogMessages)
+    {
         ILogger<GraphicsElementSelector> log = shouldLogMessages
             ? logger
             : NullLogger<GraphicsElementSelector>.Instance;

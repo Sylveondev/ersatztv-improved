@@ -46,5 +46,11 @@ public class FillerPresetConfiguration : IEntityTypeConfiguration<FillerPreset>
             .HasForeignKey(i => i.PlaylistId)
             .OnDelete(DeleteBehavior.Cascade)
             .IsRequired(false);
+
+        builder.HasOne(i => i.GraphicsElement)
+            .WithMany()
+            .HasForeignKey(i => i.GraphicsElementId)
+            .OnDelete(DeleteBehavior.SetNull)
+            .IsRequired(false);
     }
 }

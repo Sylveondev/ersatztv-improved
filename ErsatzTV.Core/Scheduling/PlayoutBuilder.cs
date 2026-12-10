@@ -536,6 +536,13 @@ public class PlayoutBuilder : IPlayoutBuilder
             activeSchedule = referenceData.ProgramSchedule;
         }
 
+        // daily schedules: every local day starts from the first item of that day's schedule,
+        // so nothing that belongs to tomorrow is scheduled from today's schedule
+        bool restartEachDay = playout.RestartScheduleEachDay &&
+                              referenceData.Channel.PlayoutMode is not ChannelPlayoutMode.OnDemand;
+        DateTimeOffset dayBoundary = NextLocalMidnight(playoutStart);
+        var stoppedAtDayBoundary = false;
+
         // _logger.LogDebug("Active schedule is: {Schedule}", activeSchedule.Name);
 
         var sortedScheduleItems = activeSchedule.Items.OrderBy(i => i.Index).ToList();
@@ -552,6 +559,17 @@ public class PlayoutBuilder : IPlayoutBuilder
             // use configured playback order for primary collection, shuffle for filler
             Option<ProgramScheduleItem> maybeScheduleItem = sortedScheduleItems
                 .FirstOrDefault(item => CollectionKey.ForScheduleItem(item) == collectionKey);
+
+            // with daily schedules, a show that isn't on today's schedule still has to keep its place
+            // for the day it does air; load it with that schedule item's playback order instead of as
+            // shuffled filler, so its saved position means the same thing
+            if (maybeScheduleItem.IsNone && restartEachDay)
+            {
+                maybeScheduleItem = referenceData.ProgramSchedule.Items
+                    .Append(referenceData.ProgramScheduleAlternates.Bind(psa => psa.ProgramSchedule.Items))
+                    .OrderBy(item => item.Index)
+                    .FirstOrDefault(item => CollectionKey.ForScheduleItem(item) == collectionKey);
+            }
             foreach (var scheduleItem in maybeScheduleItem)
             {
                 IMediaCollectionEnumerator enumerator =
@@ -800,6 +818,19 @@ public class PlayoutBuilder : IPlayoutBuilder
                 scheduleItem = fillGroupEnumerator.Current;
             }
 
+            if (restartEachDay && PlayoutModeSchedulerBase<ProgramScheduleItem>.GetStartTimeAfter(
+                    playoutBuilderState,
+                    scheduleItem,
+                    Option<ILogger>.None) >= dayBoundary)
+            {
+                // this item would start tomorrow; tomorrow starts over from its own first item.
+                // nothing crosses midnight in this pass, so write tomorrow's checkpoint here; a refresh
+                // rewinds to it, and without one every show would lose its place
+                SaveCheckpointAnchors(playout, collectionEnumerators, dayBoundary);
+                stoppedAtDayBoundary = true;
+                break;
+            }
+
             ProgramScheduleItem nextScheduleItem = playoutBuilderState.ScheduleItemsEnumerator.Peek(1);
 
             PlayoutSchedulerResult schedulerResult = scheduleItem switch
@@ -928,8 +959,15 @@ public class PlayoutBuilder : IPlayoutBuilder
             .GetScheduleForDate(referenceData.ProgramScheduleAlternates, playoutBuilderState.CurrentTime)
             .Match(s => s.ProgramSchedule, referenceData.ProgramSchedule);
 
+        if (restartEachDay)
+        {
+            if (stoppedAtDayBoundary || playoutBuilderState.CurrentTime >= dayBoundary)
+            {
+                ResetAnchorForNewDay(playout, referenceData, playoutBuilderState, dayBoundary);
+            }
+        }
         // if we ended in a different alternate schedule, fix the anchor data
-        if (playoutBuilderState.CurrentTime >= playoutFinish && activeScheduleAtAnchor.Id != activeSchedule.Id &&
+        else if (playoutBuilderState.CurrentTime >= playoutFinish && activeScheduleAtAnchor.Id != activeSchedule.Id &&
             activeScheduleAtAnchor.Items.Count > 0)
         {
             PlayoutBuilderState cleanState = playoutBuilderState with
@@ -986,6 +1024,67 @@ public class PlayoutBuilder : IPlayoutBuilder
         playout.FillGroupIndices = BuildFillGroupIndices(playout, scheduleItemsFillGroupEnumerators);
 
         return result;
+    }
+
+    private static DateTimeOffset NextLocalMidnight(DateTimeOffset time)
+    {
+        DateTime nextDate = time.ToLocalTime().Date.AddDays(1);
+        return new DateTimeOffset(nextDate, TimeZoneInfo.Local.GetUtcOffset(nextDate));
+    }
+
+    // daily schedules: the next day starts at the first item of its own schedule, with no carried-over
+    // multiple/duration/flood state. Content that ran past midnight delays the start but never skips a day.
+    private void ResetAnchorForNewDay(
+        Playout playout,
+        PlayoutReferenceData referenceData,
+        PlayoutBuilderState playoutBuilderState,
+        DateTimeOffset dayBoundary)
+    {
+        DateTimeOffset resumeAt = playoutBuilderState.CurrentTime > dayBoundary
+            ? playoutBuilderState.CurrentTime
+            : dayBoundary;
+
+        ProgramSchedule nextDaySchedule = AlternateScheduleSelector
+            .GetScheduleForDate(referenceData.ProgramScheduleAlternates, resumeAt)
+            .Match(s => s.ProgramSchedule, referenceData.ProgramSchedule);
+
+        if (nextDaySchedule.Items.Count == 0)
+        {
+            return;
+        }
+
+        PlayoutBuilderState cleanState = playoutBuilderState with
+        {
+            CurrentTime = resumeAt,
+            InFlood = false,
+            InDurationFiller = false,
+            MultipleRemaining = Option<int>.None,
+            DurationFinish = Option<DateTimeOffset>.None
+        };
+
+        ProgramScheduleItem firstItem = nextDaySchedule.Items.OrderBy(i => i.Index).Head();
+        DateTimeOffset nextStart = PlayoutModeSchedulerBase<ProgramScheduleItem>.GetStartTimeAfter(
+            cleanState,
+            firstItem,
+            Option<ILogger>.Some(_logger));
+
+        if (nextStart.ToLocalTime().Date > resumeAt.ToLocalTime().Date)
+        {
+            // the first item's fixed time already passed (yesterday's content overran it); start late
+            // rather than leave the whole day empty
+            nextStart = resumeAt;
+        }
+
+        playout.Anchor.NextStart = nextStart.UtcDateTime;
+        playout.Anchor.InFlood = false;
+        playout.Anchor.InDurationFiller = false;
+        playout.Anchor.MultipleRemaining = null;
+        playout.Anchor.DurationFinish = null;
+        playout.Anchor.ScheduleItemsEnumeratorState = new CollectionEnumeratorState
+        {
+            Seed = playoutBuilderState.ScheduleItemsEnumerator.State.Seed,
+            Index = 0
+        };
     }
 
     private static List<PlayoutScheduleItemFillGroupIndex> BuildFillGroupIndices(
@@ -1631,6 +1730,38 @@ public class PlayoutBuilder : IPlayoutBuilder
                 new KeyValuePair<CollectionKey, Option<FillerPreset>>(
                     CollectionKey.ForFillerPreset(item.PostRollFiller),
                     item.PostRollFiller));
+        }
+
+        if (item.MidRollIntroFiller != null)
+        {
+            result.Add(
+                new KeyValuePair<CollectionKey, Option<FillerPreset>>(
+                    CollectionKey.ForFillerPreset(item.MidRollIntroFiller),
+                    item.MidRollIntroFiller));
+        }
+
+        if (item.MidRollOutroFiller != null)
+        {
+            result.Add(
+                new KeyValuePair<CollectionKey, Option<FillerPreset>>(
+                    CollectionKey.ForFillerPreset(item.MidRollOutroFiller),
+                    item.MidRollOutroFiller));
+        }
+
+        if (item.NextFiller != null)
+        {
+            result.Add(
+                new KeyValuePair<CollectionKey, Option<FillerPreset>>(
+                    CollectionKey.ForFillerPreset(item.NextFiller),
+                    item.NextFiller));
+        }
+
+        if (item.PostRollIntroFiller != null)
+        {
+            result.Add(
+                new KeyValuePair<CollectionKey, Option<FillerPreset>>(
+                    CollectionKey.ForFillerPreset(item.PostRollIntroFiller),
+                    item.PostRollIntroFiller));
         }
 
         if (item.TailFiller != null)

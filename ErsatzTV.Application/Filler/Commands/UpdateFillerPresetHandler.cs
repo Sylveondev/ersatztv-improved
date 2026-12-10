@@ -38,6 +38,7 @@ public class UpdateFillerPresetHandler(IDbContextFactory<TvContext> dbContextFac
         existing.Expression = request.FillerKind is FillerKind.MidRoll ? request.Expression : null;
         existing.UseChaptersAsMediaItems =
             request.FillerKind is not FillerKind.Fallback && request.UseChaptersAsMediaItems;
+        existing.GraphicsElementId = request.FillerKind is FillerKind.Next ? request.GraphicsElementId : null;
 
         await dbContext.SaveChangesAsync(cancellationToken);
 

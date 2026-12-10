@@ -23,5 +23,8 @@ internal static class Mapper
                 ? MediaCollections.Mapper.ProjectToViewModel(fillerPreset.Playlist)
                 : null,
             fillerPreset.Expression,
-            fillerPreset.UseChaptersAsMediaItems);
+            fillerPreset.UseChaptersAsMediaItems)
+        {
+            GraphicsElementId = fillerPreset.GraphicsElementId
+        };
 }

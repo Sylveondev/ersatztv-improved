@@ -20,4 +20,8 @@ public record CreateFillerPreset(
     int? PlaylistId,
     string Expression,
     bool UseChaptersAsMediaItems
-) : IRequest<Either<BaseError, Unit>>;
+) : IRequest<Either<BaseError, Unit>>
+{
+    // up next filler overlay
+    public int? GraphicsElementId { get; init; }
+}

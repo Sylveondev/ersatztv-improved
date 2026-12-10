@@ -44,6 +44,14 @@ public abstract record ProgramScheduleItemViewModel(
     string PreferredSubtitleLanguageCode,
     ChannelSubtitleMode? SubtitleMode)
 {
+    // break bumpers
+    public FillerPresetViewModel MidRollIntroFiller { get; init; }
+    public FillerPresetViewModel MidRollOutroFiller { get; init; }
+    public FillerPresetViewModel PostRollIntroFiller { get; init; }
+
+    // up next
+    public FillerPresetViewModel NextFiller { get; init; }
+
     public string Name => CollectionType switch
     {
         CollectionType.Collection => Collection?.Name,

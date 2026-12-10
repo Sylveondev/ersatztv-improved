@@ -64,6 +64,30 @@ public class ProgramScheduleItemConfiguration : IEntityTypeConfiguration<Program
             .OnDelete(DeleteBehavior.SetNull)
             .IsRequired(false);
 
+        builder.HasOne(i => i.MidRollIntroFiller)
+            .WithMany()
+            .HasForeignKey(i => i.MidRollIntroFillerId)
+            .OnDelete(DeleteBehavior.SetNull)
+            .IsRequired(false);
+
+        builder.HasOne(i => i.MidRollOutroFiller)
+            .WithMany()
+            .HasForeignKey(i => i.MidRollOutroFillerId)
+            .OnDelete(DeleteBehavior.SetNull)
+            .IsRequired(false);
+
+        builder.HasOne(i => i.NextFiller)
+            .WithMany()
+            .HasForeignKey(i => i.NextFillerId)
+            .OnDelete(DeleteBehavior.SetNull)
+            .IsRequired(false);
+
+        builder.HasOne(i => i.PostRollIntroFiller)
+            .WithMany()
+            .HasForeignKey(i => i.PostRollIntroFillerId)
+            .OnDelete(DeleteBehavior.SetNull)
+            .IsRequired(false);
+
         builder.HasOne(i => i.TailFiller)
             .WithMany()
             .HasForeignKey(i => i.TailFillerId)

@@ -1,4 +1,5 @@
 ﻿using ErsatzTV.Application.Filler;
+using ErsatzTV.Application.Graphics;
 using ErsatzTV.Application.MediaCollections;
 using ErsatzTV.Application.MediaItems;
 using ErsatzTV.Core;
@@ -42,6 +43,14 @@ public class FillerPresetEditViewModel
             if (_fillerKind is FillerKind.Fallback)
             {
                 UseChaptersAsMediaItems = false;
+            }
+
+            // break bumpers play a set amount around a break; they can't pad
+            if (_fillerKind is (FillerKind.MidRollIntro or FillerKind.MidRollOutro or FillerKind.PostRollIntro
+                    or FillerKind.Next) &&
+                _fillerMode == FillerMode.Pad)
+            {
+                _fillerMode = FillerMode.Count;
             }
         }
     }
@@ -140,6 +149,9 @@ public class FillerPresetEditViewModel
 
     public bool UseChaptersAsMediaItems { get; set; }
 
+    // up next filler overlay
+    public GraphicsElementViewModel GraphicsElement { get; set; }
+
     public IRequest<Either<BaseError, Unit>> ToEdit() =>
         new UpdateFillerPreset(
             Id,
@@ -157,7 +169,10 @@ public class FillerPresetEditViewModel
             SmartCollection?.Id,
             Playlist?.Id,
             Expression,
-            UseChaptersAsMediaItems);
+            UseChaptersAsMediaItems)
+        {
+            GraphicsElementId = FillerKind is FillerKind.Next ? GraphicsElement?.Id : null
+        };
 
     public IRequest<Either<BaseError, Unit>> ToUpdate() =>
         new CreateFillerPreset(
@@ -175,7 +190,10 @@ public class FillerPresetEditViewModel
             SmartCollection?.Id,
             Playlist?.Id,
             Expression,
-            UseChaptersAsMediaItems);
+            UseChaptersAsMediaItems)
+        {
+            GraphicsElementId = FillerKind is FillerKind.Next ? GraphicsElement?.Id : null
+        };
 
     private void CheckDuration()
     {

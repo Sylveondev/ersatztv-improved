@@ -15,6 +15,24 @@ internal static class Mapper
             programSchedule.FixedStartTimeBehavior);
 
     internal static ProgramScheduleItemViewModel ProjectToViewModel(ProgramScheduleItem programScheduleItem) =>
+        ProjectToViewModelWithoutBumpers(programScheduleItem) with
+        {
+            MidRollIntroFiller = programScheduleItem.MidRollIntroFiller != null
+                ? Filler.Mapper.ProjectToViewModel(programScheduleItem.MidRollIntroFiller)
+                : null,
+            MidRollOutroFiller = programScheduleItem.MidRollOutroFiller != null
+                ? Filler.Mapper.ProjectToViewModel(programScheduleItem.MidRollOutroFiller)
+                : null,
+            PostRollIntroFiller = programScheduleItem.PostRollIntroFiller != null
+                ? Filler.Mapper.ProjectToViewModel(programScheduleItem.PostRollIntroFiller)
+                : null,
+            NextFiller = programScheduleItem.NextFiller != null
+                ? Filler.Mapper.ProjectToViewModel(programScheduleItem.NextFiller)
+                : null
+        };
+
+    private static ProgramScheduleItemViewModel ProjectToViewModelWithoutBumpers(
+        ProgramScheduleItem programScheduleItem) =>
         programScheduleItem switch
         {
             ProgramScheduleItemDuration duration =>

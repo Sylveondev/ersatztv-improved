@@ -33,6 +33,10 @@ public interface IProgramScheduleItemRequest
     int? PreRollFillerId { get; }
     int? MidRollFillerId { get; }
     int? PostRollFillerId { get; }
+    int? MidRollIntroFillerId { get; }
+    int? MidRollOutroFillerId { get; }
+    int? PostRollIntroFillerId { get; }
+    int? NextFillerId { get; }
     int? TailFillerId { get; }
     int? FallbackFillerId { get; }
     List<int> WatermarkIds { get; }

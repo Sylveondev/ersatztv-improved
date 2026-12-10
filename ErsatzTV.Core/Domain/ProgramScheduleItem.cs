@@ -45,6 +45,18 @@ public abstract class ProgramScheduleItem
     public FillerPreset MidRollFiller { get; set; }
     public int? PostRollFillerId { get; set; }
     public FillerPreset PostRollFiller { get; set; }
+
+    // break bumpers: played before each mid-roll break, after each mid-roll break, and before post-roll
+    public int? MidRollIntroFillerId { get; set; }
+    public FillerPreset MidRollIntroFiller { get; set; }
+    public int? MidRollOutroFillerId { get; set; }
+    public FillerPreset MidRollOutroFiller { get; set; }
+    public int? PostRollIntroFillerId { get; set; }
+    public FillerPreset PostRollIntroFiller { get; set; }
+
+    // up next: plays at the end of the program, before the post-roll intro and post-roll filler
+    public int? NextFillerId { get; set; }
+    public FillerPreset NextFiller { get; set; }
     public int? TailFillerId { get; set; }
     public FillerPreset TailFiller { get; set; }
     public int? FallbackFillerId { get; set; }
