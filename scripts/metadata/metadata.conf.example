@@ -1,0 +1,17 @@
+# Copy to ~/.config/ersatztv-improved/metadata.conf and chmod 600 it.
+# Environment variables with the same names override these values.
+
+# TMDB (recommended). Either the v3 API key or the v4 read access token.
+TMDB_API_KEY=
+
+# OpenSubtitles.com - API key from https://www.opensubtitles.com/consumers
+OPENSUBTITLES_API_KEY=
+# Optional, raises the daily download quota
+OPENSUBTITLES_USERNAME=
+OPENSUBTITLES_PASSWORD=
+
+# Comma-separated subtitle languages (OpenSubtitles codes, e.g. en, es, pt-br)
+SUBTITLE_LANGUAGES=en
+
+# Metadata language for TMDB
+METADATA_LANGUAGE=en-US

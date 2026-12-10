@@ -1,0 +1,30 @@
+# "Up Next" overlay for ersatztv-improved's Up Next filler.
+#
+# 1. Copy this file to <config>/templates/graphics-elements/text/up-next.yml
+#    (Ubuntu: ~/.local/share/ersatztv/templates/graphics-elements/text/)
+# 2. Refresh graphics elements in ErsatzTV so it shows up.
+# 3. Create a filler preset of kind "Up Next" and pick this as its Overlay.
+#
+# While Up Next filler plays, Epg[0] is the program that just ended and Epg[1] is
+# the next one, read from the channel guide. Change the time zone to yours.
+name: Up Next
+epg_entries: 2
+location: BottomLeft
+horizontal_margin_percent: 5
+vertical_margin_percent: 8
+z_index: 10
+base_style: title
+styles:
+  - name: title
+    font_size: 44
+    font_weight: 700
+    text_color: "#FFFFFF"
+    halo_color: "#000000"
+    halo_width: 3
+  - name: label
+    font_size: 28
+    font_weight: 600
+    text_color: "#FFD54F"
+text: |-
+  {{ if Epg[1] }}[label]UP NEXT · {{ format_datetime Epg[1].Start "America/New_York" "h:mm tt" }}[/label]
+  {{ Epg[1].Title }}{{ end }}
