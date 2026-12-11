@@ -20,6 +20,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - ersatztv-improved: add `scripts/migrate/etv_convert_to_fork.py` to switch an existing install to the fork (and back) without losing data
   - Checks database compatibility first, backs up, keeps the stock build, and rolls back on its own if the fork fails to start
   - Release archives now include `ersatztv-migrations.txt` so the check works offline
+- ersatztv-improved: add `scripts/hardware/etv_hardware.py` to diagnose and fix hardware transcoding on Ubuntu
+  - Installs the pinned ErsatzTV-ffmpeg build, Intel/AMD VA-API drivers and QSV runtimes, and render group access
 
 ### Changed
 - Use ErsatzTV-ffmpeg `9.1-acf39f08-develop` (newer than `9.1-1`) in docker images, Windows packages and macOS packages
