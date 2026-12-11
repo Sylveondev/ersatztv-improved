@@ -6,6 +6,16 @@ on:
   push:
     tags:
       - 'v*-improved*'
+  # the Release workflow calls this on the fork
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      skip_tests:
+        required: false
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       version:

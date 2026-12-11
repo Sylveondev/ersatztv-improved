@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to dry run (e.g. v26.11.0); its CHANGELOG.md section must be on main'
+        description: 'Release tag to dry run (e.g. v26.11.0); its CHANGELOG.md section must be on main. On ersatztv-improved this publishes a fork release: v26.15.0 becomes the next v26.15.0-improved.N'
         required: true
         type: string
 concurrency:
@@ -17,6 +17,46 @@ env:
   TAG: ${{ inputs.tag || github.ref_name }}
   GH_REPO: ${{ github.repository }}
 jobs:
+  # ersatztv-improved: on the fork, the Release button hands off to Fork Release
+  fork_version:
+    name: Fork version
+    runs-on: ubuntu-latest
+    if: github.repository != 'ErsatzTV/legacy' && github.event_name == 'workflow_dispatch'
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Get the sources
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Pick fork version
+        id: version
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          tag="$(tr -d '[:space:]' <<< "$INPUT_TAG")"
+          tag="v${tag#v}"
+          if [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            n=1
+            while git rev-parse -q --verify "refs/tags/${tag}-improved.${n}" > /dev/null; do n=$((n + 1)); done
+            tag="${tag}-improved.${n}"
+          fi
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          echo "Releasing fork version ${tag#v} with Fork Release"
+
+  fork_release:
+    name: Fork Release
+    needs: fork_version
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+    uses: ./.github/workflows/fork-release.yml
+    with:
+      version: ${{ needs.fork_version.outputs.version }}
+    secrets: inherit
+
   preflight:
     name: Preflight
     runs-on: ubuntu-latest

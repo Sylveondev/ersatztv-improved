@@ -10,6 +10,9 @@ built-in `GITHUB_TOKEN`.
    as `26.15.0-improved.1` (upstream version it's based on, then `-improved.N`).
    Pushing a tag like `v26.15.0-improved.1` starts the same workflow.
 
+   The upstream **Release** workflow also works: on this fork it hands off to Fork Release. Enter
+   `v26.15.0` and it picks the next free `v26.15.0-improved.N`, or enter the full fork tag.
+
 The workflow then:
 
 | Job | What it does |
