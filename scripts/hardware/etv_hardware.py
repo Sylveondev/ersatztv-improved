@@ -289,6 +289,7 @@ def wanted_packages(vendors):
         want.append((["libmfx-gen1.2", "libmfx-gen1"], "Intel QSV runtime for 11th gen / Arc and newer (oneVPL)"))
         want.append((["libmfx1"], "Intel QSV runtime for 6th-10th gen (Media SDK)"))
         want.append((["libvpl2"], "oneVPL dispatcher"))
+        want.append((["i965-va-driver-shaders", "i965-va-driver"], "Intel VA-API driver for 4th gen and older (i965)"))
     if "amd" in vendors:
         want.append((["mesa-va-drivers"], "AMD VA-API driver (radeonsi)"))
     if "intel" in vendors or "amd" in vendors:
@@ -377,24 +378,62 @@ def test_encode(ctx, ffmpeg, accel, device, extra_env=None):
     return p.returncode == 0, (err[-1] if err else "")
 
 
+# VA-API drivers worth trying per GPU vendor, as libva names them
+VA_DRIVERS = {"intel": ["iHD", "i965"], "amd": ["radeonsi"]}
+# ErsatzTV's VaapiDriver values for those names
+VA_DRIVER_ENUM = {"iHD": 1, "i965": 2, "radeonsi": 3}
+PROFILE_DRIVER_KEY = {"Default": "vaapi", "iHD": "vaapi:iHD", "i965": "vaapi:i965", "RadeonSI": "vaapi:radeonsi"}
+
+
 def run_tests(ctx, ffmpeg, gpu_list):
-    """Try each acceleration that fits a GPU; returns {(accel, node): (ok, err, env_needed)}."""
+    """Try each acceleration that fits a GPU.
+
+    Returns {(test, node): (ok, err, env_needed)}, where test is qsv, nvenc,
+    vaapi (libva picks the driver, like ErsatzTV's "Default") or vaapi:<driver>.
+    """
     results = {}
     va_dir = next((d for d in VA_DRIVER_DIRS if glob.glob(os.path.join(d, "*_drv_video.so"))), None)
     for g in gpu_list:
-        accels = {"intel": ["qsv", "vaapi"], "amd": ["vaapi"], "nvidia": ["nvenc"]}.get(g["vendor"], [])
-        for accel in accels:
-            key = (accel, g["node"] if accel != "nvenc" else "")
+        tests = {"intel": ["qsv", "vaapi"], "amd": ["vaapi"], "nvidia": ["nvenc"]}.get(g["vendor"], [])
+        tests = tests + ["vaapi:" + d for d in VA_DRIVERS.get(g["vendor"], [])]
+        for test in tests:
+            key = (test, g["node"] if test != "nvenc" else "")
             if key in results:
                 continue
-            ok, err = test_encode(ctx, ffmpeg, accel, g["node"])
+            accel, _, driver = test.partition(":")
+            base_env = {"LIBVA_DRIVER_NAME": driver} if driver else {}
+            ok, err = test_encode(ctx, ffmpeg, accel, g["node"], base_env)
             env_needed = None
             if not ok and accel in ("qsv", "vaapi") and va_dir and "LIBVA_DRIVERS_PATH" not in ctx["env"]:
-                ok2, err2 = test_encode(ctx, ffmpeg, accel, g["node"], {"LIBVA_DRIVERS_PATH": va_dir})
+                ok2, _ = test_encode(ctx, ffmpeg, accel, g["node"], dict(base_env, LIBVA_DRIVERS_PATH=va_dir))
                 if ok2:
                     ok, err, env_needed = True, "", {"LIBVA_DRIVERS_PATH": va_dir}
             results[key] = (ok, err, env_needed)
     return results
+
+
+def driver_fixes(profiles, tests, gl):
+    """VAAPI profiles whose driver fails where another driver works: [(profile, driver)]."""
+    out = []
+    for p in profiles:
+        if p["accel"] != "Vaapi" or not tests:
+            continue
+        node = p["device"] or (gl[0]["node"] if gl else "")
+        result = tests.get((PROFILE_DRIVER_KEY.get(p["driver"], "vaapi"), node))
+        better = working_vaapi_driver(tests, node)
+        if result and not result[0] and better:
+            out.append((p, better))
+    return out
+
+
+def working_vaapi_driver(tests, node):
+    """The preferred VA-API driver that works on node (iHD before i965), e.g. 'i965'."""
+    order = [d for ds in VA_DRIVERS.values() for d in ds]
+    for drv in order:
+        r = tests.get(("vaapi:" + drv, node))
+        if r and r[0]:
+            return drv
+    return None
 
 
 # ----------------------------------------------------------------------------
@@ -605,8 +644,9 @@ def diagnose(args, ctx):
     findings["tests"] = {}
     if ffmpeg and os.path.exists(ffmpeg) and gl:
         findings["tests"] = run_tests(ctx, ffmpeg, gl)
-        for (accel, node), (ok, err, env_needed) in sorted(findings["tests"].items()):
-            label = "%s on %s" % (accel.upper(), node) if node else accel.upper()
+        for (test, node), (ok, err, env_needed) in sorted(findings["tests"].items()):
+            accel, _, driver = test.partition(":")
+            label = accel.upper() + (" with driver %s" % driver if driver else "") + (" on %s" % node if node else "")
             if ok and env_needed:
                 bad("%s works only with %s set; `fix` adds it to the service" %
                     (label, " ".join("%s=%s" % kv for kv in env_needed.items())))
@@ -619,14 +659,31 @@ def diagnose(args, ctx):
         if findings["ffmpeg_update"] and not all(v[0] for v in findings["tests"].values()):
             note("these tests used your current ffmpeg; `fix` repeats them with ErsatzTV-ffmpeg")
 
+    intel_nodes = [g["node"] for g in gl if g["vendor"] == "intel"]
+    if intel_nodes and findings["tests"] and not any(
+            r[0] for (t, n), r in findings["tests"].items() if n in intel_nodes and t != "nvenc"):
+        findings["intel_all_fail"] = True
+        bad("no Intel driver works. If this is a recent Intel GPU (Core Ultra, Lunar Lake, Arc B-series), "
+            "Ubuntu's driver may be too old for it: `fix --intel-ppa` installs Intel's newer packages")
+        findings["problems"] += 1
+
     step("FFmpeg profiles using hardware")
     profs = [p for p in hw_profiles(ctx) if p["accel"] != "None"]
     findings["profiles"] = profs
     if not profs:
         note("no profile uses hardware acceleration")
+    findings["driver_fixes"] = driver_fixes(profs, findings["tests"], gl)
     for p in profs:
         dev = p["device"] or "(default)"
         info("    %-20s %s, device %s, driver %s" % (p["name"], p["accel"], dev, p["driver"]))
+        fix = next((d for q, d in findings["driver_fixes"] if q is p), None)
+        result = findings["tests"].get((PROFILE_DRIVER_KEY.get(p["driver"], "vaapi"), p["device"] or (gl[0]["node"] if gl else "")))
+        if fix:
+            bad("profile %s uses VAAPI driver %s, which fails on this GPU; driver %s works" % (p["name"], p["driver"], fix))
+            findings["problems"] += 1
+        elif p["accel"] == "Vaapi" and result and not result[0]:
+            bad("profile %s: no VA-API driver works on its device" % p["name"])
+            findings["problems"] += 1
         if p["device"] and p["accel"] in ("Qsv", "Vaapi") and not os.path.exists(p["device"]):
             bad("profile %s uses %s, which does not exist%s" % (
                 p["name"], p["device"], "; use " + gl[0]["node"] if gl else ""))
@@ -637,13 +694,17 @@ def diagnose(args, ctx):
 def recommend(findings, _nodes=None):
     tests = findings.get("tests", {})
     qsv = [n for (a, n), r in tests.items() if a == "qsv" and r[0]]
-    vaapi = [n for (a, n), r in tests.items() if a == "vaapi" and r[0]]
+    vaapi = sorted({n for (a, n), r in tests.items() if a.startswith("vaapi") and r[0]})
     nvenc = [1 for (a, n), r in tests.items() if a == "nvenc" and r[0]]
     step("What to use")
+    for p, drv in findings.get("driver_fixes", []):
+        info("    profile %s: change the VAAPI driver to %s (`fix` does this)" % (p["name"], {"radeonsi": "RadeonSI"}.get(drv, drv)))
     if qsv:
         info("    QSV works on %s: in Settings > FFmpeg Profiles pick Hardware Acceleration 'Qsv' and device %s" % (qsv[0], qsv[0]))
     elif vaapi:
-        info("    VAAPI works on %s but QSV doesn't: pick Hardware Acceleration 'Vaapi', device %s" % (vaapi[0], vaapi[0]))
+        drv = working_vaapi_driver(tests, vaapi[0])
+        info("    VAAPI works on %s but QSV doesn't: pick Hardware Acceleration 'Vaapi', device %s%s" % (
+            vaapi[0], vaapi[0], ", driver %s" % {"radeonsi": "RadeonSI"}.get(drv, drv) if drv else ""))
         if any(p["accel"] == "Qsv" for p in findings.get("profiles", [])):
             info("    (or run `fix --use-vaapi` to switch your QSV profiles over)")
     elif nvenc:
@@ -670,8 +731,8 @@ def set_ffmpeg_paths(ctx, ffmpeg, ffprobe):
         con.close()
 
 
-def switch_profiles_to_vaapi(ctx, profiles, node, vendor):
-    driver = {"intel": 1, "amd": 3}.get(vendor, 0)
+def switch_profiles_to_vaapi(ctx, profiles, node, driver_name):
+    driver = VA_DRIVER_ENUM.get(driver_name or "", 0)
     con = db_connect(ctx, write=True)
     try:
         for p in profiles:
@@ -682,6 +743,44 @@ def switch_profiles_to_vaapi(ctx, profiles, node, vendor):
         con.commit()
     finally:
         con.close()
+
+
+def set_profile_drivers(ctx, fixes):
+    con = db_connect(ctx, write=True)
+    try:
+        for p, drv in fixes:
+            con.execute('UPDATE "FFmpegProfile" SET "VaapiDriver" = ? WHERE "Id" = ?', (VA_DRIVER_ENUM[drv], p["id"]))
+            good("profile %s now uses VAAPI driver %s" % (p["name"], {"radeonsi": "RadeonSI"}.get(drv, drv)))
+        con.commit()
+    finally:
+        con.close()
+
+
+def add_intel_ppa():
+    """Intel's own PPA for Ubuntu 24.04 and newer, with newer media drivers."""
+    rel = {}
+    try:
+        for line in open("/etc/os-release"):
+            if "=" in line:
+                k, v = line.strip().split("=", 1)
+                rel[k] = v.strip('"')
+    except OSError:
+        pass
+    if rel.get("ID") != "ubuntu" or rel.get("VERSION_ID", "0") < "24.04":
+        bad("Intel's PPA is for Ubuntu 24.04 and newer (this is %s %s); see https://dgpu-docs.intel.com"
+            % (rel.get("ID", "?"), rel.get("VERSION_ID", "?")))
+        return False
+    run(["apt-get", "install", "-y", "software-properties-common"], timeout=600,
+        env=dict(os.environ, DEBIAN_FRONTEND="noninteractive"))
+    run(["add-apt-repository", "-y", "ppa:kobuk-team/intel-graphics"], check=True, timeout=600)
+    run(["apt-get", "update"], timeout=600)
+    pkgs = [p for p in ("intel-media-va-driver-non-free", "libmfx-gen1", "libvpl2", "libva2", "vainfo") if pkg_available(p)]
+    p = run(["apt-get", "install", "-y"] + pkgs, timeout=1800, env=dict(os.environ, DEBIAN_FRONTEND="noninteractive"))
+    if p.returncode != 0:
+        bad("installing Intel's packages failed: %s" % (p.stderr or p.stdout).strip()[-400:])
+        return False
+    good("installed Intel's media packages from ppa:kobuk-team/intel-graphics")
+    return True
 
 
 def add_env_dropin(ctx, env):
@@ -742,6 +841,12 @@ def cmd_fix(args, ctx):
                 run(["usermod", "-aG", group, ctx["user"]], check=True)
                 good("added %s to the %s group" % (ctx["user"], group))
 
+    if args.intel_ppa:
+        if add_intel_ppa():
+            findings["packages"].append("(intel ppa)")
+    elif findings.get("intel_all_fail"):
+        note("no Intel driver works yet; if this is a recent Intel GPU, run `fix --intel-ppa`")
+
     new_paths = None
     if findings.get("pin") and (findings["ffmpeg_update"] or args.reinstall_ffmpeg):
         new_paths = install_ffmpeg(findings["pin"], machine_arch())
@@ -754,11 +859,13 @@ def cmd_fix(args, ctx):
             if r[2]:
                 env_needed.update(r[2])
         findings["tests"] = tests
+        findings["driver_fixes"] = driver_fixes(findings["profiles"], tests, gl)
 
     if env_needed and ctx["unit"]:
         add_env_dropin(ctx, env_needed)
 
-    if ctx["unit"] and (new_paths or args.use_vaapi or env_needed or findings["groups"] or findings["packages"]):
+    if ctx["unit"] and (new_paths or args.use_vaapi or env_needed or findings["groups"] or findings["packages"]
+                        or findings.get("driver_fixes")):
         step("Restarting %s" % ctx["unit"])
         run(["systemctl", "stop", ctx["unit"]], check=True)
         try:
@@ -767,15 +874,18 @@ def cmd_fix(args, ctx):
             elif new_paths:
                 set_ffmpeg_paths(ctx, *new_paths)
                 good("Settings > FFmpeg now uses %s" % new_paths[0])
+            if findings.get("driver_fixes") and ctx["provider"] == "Sqlite":
+                set_profile_drivers(ctx, findings["driver_fixes"])
             if args.use_vaapi and ctx["provider"] != "Sqlite":
                 note("--use-vaapi only works with the SQLite database; change the profiles in the UI")
             elif args.use_vaapi:
-                vaapi = sorted(n for (a, n), r in findings.get("tests", {}).items() if a == "vaapi" and r[0])
+                vaapi = sorted({n for (a, n), r in findings.get("tests", {}).items() if a.startswith("vaapi") and r[0]})
                 qsv = [n for (a, n), r in findings.get("tests", {}).items() if a == "qsv" and r[0]]
                 if qsv:
                     note("QSV works, so your QSV profiles were left alone")
                 elif vaapi:
-                    switch_profiles_to_vaapi(ctx, findings["profiles"], vaapi[0], vendor)
+                    switch_profiles_to_vaapi(ctx, findings["profiles"], vaapi[0],
+                                             working_vaapi_driver(findings["tests"], vaapi[0]))
                 else:
                     note("VAAPI doesn't work either, so profiles were left alone")
         finally:
@@ -819,6 +929,8 @@ def main(argv=None):
     ap.add_argument("--ffmpeg-tag", help="ErsatzTV-ffmpeg release to install (default: the one ErsatzTV pins)")
     ap.add_argument("--reinstall-ffmpeg", action="store_true", help="install ErsatzTV-ffmpeg even if ffmpeg looks current")
     ap.add_argument("--use-vaapi", action="store_true", help="fix: switch QSV profiles to VAAPI if only VAAPI works")
+    ap.add_argument("--intel-ppa", action="store_true",
+                    help="fix: install newer Intel media drivers from Intel's PPA (Ubuntu 24.04+, recent Intel GPUs)")
     args = ap.parse_args(argv)
     try:
         ctx = service_context(args)

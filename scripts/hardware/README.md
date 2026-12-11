@@ -15,6 +15,7 @@ It fixes these two messages:
 
 - *Qsv isn't available (failed to probe QSV capabilities: … no hardware implementation found)*
 - *ffmpeg version … is not a current ErsatzTV-ffmpeg build; please install ErsatzTV-ffmpeg …*
+- *Vaapi isn't available (… vaInitialize failed on /dev/dri/renderD128 with driver iHD: operation failed (1))*
 
 ## What `check` looks at
 
@@ -24,7 +25,7 @@ It fixes these two messages:
 | Permissions | whether the user the service runs as can open the render device (`render`/`video` group) |
 | Packages | Intel: `intel-media-va-driver-non-free`, `libmfx-gen1.2` (QSV, 11th gen / Arc and newer), `libmfx1` (QSV, 6th–10th gen), `libvpl2`; AMD: `mesa-va-drivers`; `vainfo` |
 | ffmpeg | the ffmpeg set in Settings → FFmpeg, against the ErsatzTV-ffmpeg build your ErsatzTV pins |
-| Test encodes | a one-second QSV, VAAPI or NVENC encode, as the ErsatzTV user, with the same options ErsatzTV uses |
+| Test encodes | a one-second QSV, VAAPI or NVENC encode, as the ErsatzTV user, with the same options ErsatzTV uses; VAAPI is tried with each driver (`iHD`, `i965`, `radeonsi`) |
 | Profiles | FFmpeg profiles that ask for hardware, and whether their device exists |
 
 ## What `fix` does
@@ -38,10 +39,28 @@ It fixes these two messages:
 4. If a test only works with `LIBVA_DRIVERS_PATH` set, it adds that to the
    service in `/etc/systemd/system/<unit>.d/ersatztv-hardware.conf`.
 5. Stops ErsatzTV, points Settings → FFmpeg at the new `ffmpeg` and `ffprobe`,
-   starts it again, and runs `check` once more.
+   switches any VAAPI profile whose driver fails to the driver that works, starts
+   ErsatzTV again, and runs `check` once more.
+
+`fix --intel-ppa` installs newer Intel media drivers from Intel's own PPA
+(`ppa:kobuk-team/intel-graphics`, Ubuntu 24.04 and newer). Use it when no Intel
+driver works on a recent GPU (Core Ultra, Lunar Lake, Arc B-series), which
+Ubuntu's own driver may be too old for.
 
 `fix --use-vaapi` also switches profiles from QSV to VAAPI (with the right
 driver) when VAAPI works and QSV doesn't. Your profiles are not changed otherwise.
+
+## "vaInitialize failed … with driver iHD: operation failed (1)"
+
+The iHD driver loaded but doesn't support the GPU:
+
+- **4th gen Intel or older** (Haswell and before): iHD doesn't support it. The
+  `i965` driver does, and `fix` switches the profile's driver to it. QSV doesn't
+  work on these, so use VAAPI.
+- **A very new Intel GPU**: Ubuntu's iHD may be too old. Run `fix --intel-ppa`.
+  On Ubuntu 24.04, Lunar Lake and Battlemage also need the HWE kernel.
+- **Not an Intel GPU**: AMD needs driver `RadeonSI`. `fix` sets it when that's
+  the one that works.
 
 ## If QSV still fails
 
