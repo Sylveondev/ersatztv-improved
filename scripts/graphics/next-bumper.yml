@@ -1,0 +1,40 @@
+# Show name for the "NEXT |" bumper (next-generic-clean.mp4), drawn by ErsatzTV
+# over the space the "Show name here" placeholder used to fill.
+#
+# 1. Copy this file to <config>/templates/graphics-elements/text/next-bumper.yml
+#    (Ubuntu: ~/.local/share/ersatztv/templates/graphics-elements/text/)
+# 2. Optional: put the font you made the bumper with (a .ttf/.otf) in a folder,
+#    set include_fonts_from to that folder and font_family to the font's name.
+#    Without it ErsatzTV uses its default sans-serif font.
+# 3. Create a filler preset of kind "Up Next" with the bumper's collection and
+#    pick "Next Bumper" as its Overlay.
+#
+# Numbers are for 1920x1080 FFmpeg profiles. For 1280x720, use font_size 91.
+name: Next Bumper
+epg_entries: 2
+
+# centred on the placeholder: 412px right of and 23px below the frame centre
+location: MiddleCenter
+horizontal_margin_percent: 21.46
+vertical_margin_percent: 2.13
+# long names wrap onto more lines, centred, between the bar and the right edge
+width_percent: 52
+text_fit: Wrap
+text_align: Center
+z_index: 10
+
+# the placeholder slides in at 1.0s and settles at 1.35s; fade in over the same time
+opacity_expression: "LinearFadePoints(content_seconds, 1.0, 1.35, 3600, 3601)"
+
+# include_fonts_from: /home/YOUR_USER/.local/share/ersatztv/fonts
+base_style: name
+styles:
+  - name: name
+    # font_family: Poppins
+    font_size: 136
+    font_weight: 600
+    text_color: "#CD6633"
+
+# Epg[0] is the program that just ended, Epg[1] the one coming up (from the guide)
+text: |-
+  {{ if Epg[1] }}{{ Epg[1].Title }}{{ end }}

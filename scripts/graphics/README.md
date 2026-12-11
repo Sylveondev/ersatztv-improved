@@ -16,3 +16,14 @@ Up Next plays once at the end of each program, after any mid-roll and before the
 bumper and post-roll filler. The overlay always shows, even if a deco turns graphics off during
 filler. Edit the time zone, colors, sizes and position in the YAML. Other fields available from the
 guide include `Epg[1].SubTitle`, `Epg[1].Description`, `Epg[1].Rating` and `Epg[1].Stop`.
+
+## next-bumper.yml
+
+Overlay for a "NEXT |" bumper video that has an empty space for the show name. It writes the next
+program's title into that space, centered, in the bumper's orange, and fades it in when the bar
+slides in (1.0–1.35 s into the clip). Set it up the same way as `up-next.yml`, with the bumper
+video as the Up Next filler and *Next Bumper* as the Overlay.
+
+The position and size are for 1920x1080 FFmpeg profiles (use `font_size: 91` for 1280x720). For
+the closest match to the bumper's lettering, point `include_fonts_from` and `font_family` at the
+font the bumper was made with.
