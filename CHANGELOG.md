@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   - Release archives now include `ersatztv-migrations.txt` so the check works offline
 - ersatztv-improved: add `scripts/hardware/etv_hardware.py` to diagnose and fix hardware transcoding on Ubuntu
   - Installs the pinned ErsatzTV-ffmpeg build, Intel/AMD VA-API drivers and QSV runtimes, and render group access
+- ersatztv-improved: add `scripts/graphics/next-bumper.yml` and `scripts/graphics/etv_overlay_check.py`
 
 ### Changed
 - Use ErsatzTV-ffmpeg `9.1-acf39f08-develop` (newer than `9.1-1`) in docker images, Windows packages and macOS packages
@@ -36,6 +37,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   - VideoToolbox: convert pixel format, pad and overlay using GPU
 
 ### Fixed
+- ersatztv-improved: changing the Overlay of an Up Next filler preset now refreshes the classic playouts that use it
+  - Before, Up Next items that were already scheduled kept playing without the new overlay
 - Fix channels stopping early on idle timeout when writing to exFAT/FAT32 drives or skewed filesystem clocks
 - Fix HDR10 metadata leaking into tonemapped SDR output
 - VAAPI: fix HDR tonemapping failing on PQ content without mastering display metadata

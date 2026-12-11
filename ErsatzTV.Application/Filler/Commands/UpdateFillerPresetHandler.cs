@@ -1,12 +1,18 @@
-﻿using ErsatzTV.Core;
+﻿using System.Threading.Channels;
+using ErsatzTV.Application.Playouts;
+using ErsatzTV.Core;
+using ErsatzTV.Core.Domain;
 using ErsatzTV.Core.Domain.Filler;
+using ErsatzTV.Core.Scheduling;
 using ErsatzTV.Infrastructure.Data;
 using ErsatzTV.Infrastructure.Extensions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ErsatzTV.Application.Filler;
 
-public class UpdateFillerPresetHandler(IDbContextFactory<TvContext> dbContextFactory)
+public class UpdateFillerPresetHandler(
+    IDbContextFactory<TvContext> dbContextFactory,
+    ChannelWriter<IBackgroundServiceRequest> workerChannel)
     : IRequestHandler<UpdateFillerPreset, Either<BaseError, Unit>>
 {
     public async Task<Either<BaseError, Unit>> Handle(UpdateFillerPreset request, CancellationToken cancellationToken)
@@ -16,7 +22,7 @@ public class UpdateFillerPresetHandler(IDbContextFactory<TvContext> dbContextFac
         return await validation.Apply(ps => ApplyUpdateRequest(dbContext, ps, request, cancellationToken));
     }
 
-    private static async Task<Unit> ApplyUpdateRequest(
+    private async Task<Unit> ApplyUpdateRequest(
         TvContext dbContext,
         FillerPreset existing,
         UpdateFillerPreset request,
@@ -38,11 +44,56 @@ public class UpdateFillerPresetHandler(IDbContextFactory<TvContext> dbContextFac
         existing.Expression = request.FillerKind is FillerKind.MidRoll ? request.Expression : null;
         existing.UseChaptersAsMediaItems =
             request.FillerKind is not FillerKind.Fallback && request.UseChaptersAsMediaItems;
+        int? previousGraphicsElementId = existing.GraphicsElementId;
         existing.GraphicsElementId = request.FillerKind is FillerKind.Next ? request.GraphicsElementId : null;
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        // up next items carry the preset's overlay from when they were built, so rebuild the
+        // playouts that use this preset; otherwise items already scheduled keep the old overlay
+        if (previousGraphicsElementId != existing.GraphicsElementId)
+        {
+            foreach (int playoutId in await ClassicPlayoutIdsUsingNextFiller(dbContext, existing.Id, cancellationToken))
+            {
+                await workerChannel.WriteAsync(new BuildPlayout(playoutId, PlayoutBuildMode.Refresh), cancellationToken);
+            }
+        }
+
         return Unit.Default;
+    }
+
+    private static async Task<List<int>> ClassicPlayoutIdsUsingNextFiller(
+        TvContext dbContext,
+        int fillerPresetId,
+        CancellationToken cancellationToken)
+    {
+        List<int> scheduleIds = await dbContext.ProgramScheduleItems
+            .AsNoTracking()
+            .Where(psi => psi.NextFillerId == fillerPresetId)
+            .Select(psi => psi.ProgramScheduleId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        if (scheduleIds.Count == 0)
+        {
+            return [];
+        }
+
+        List<int> direct = await dbContext.Playouts
+            .AsNoTracking()
+            .Where(p => p.ScheduleKind == PlayoutScheduleKind.Classic && p.ProgramScheduleId != null &&
+                        scheduleIds.Contains(p.ProgramScheduleId.Value))
+            .Select(p => p.Id)
+            .ToListAsync(cancellationToken);
+
+        List<int> alternates = await dbContext.ProgramScheduleAlternates
+            .AsNoTracking()
+            .Where(psa => scheduleIds.Contains(psa.ProgramScheduleId) &&
+                          psa.Playout.ScheduleKind == PlayoutScheduleKind.Classic)
+            .Select(psa => psa.PlayoutId)
+            .ToListAsync(cancellationToken);
+
+        return direct.Concat(alternates).Distinct().ToList();
     }
 
     private static async Task<Validation<BaseError, FillerPreset>> Validate(

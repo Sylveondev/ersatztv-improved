@@ -27,3 +27,20 @@ video as the Up Next filler and *Next Bumper* as the Overlay.
 The position and size are for 1920x1080 FFmpeg profiles (use `font_size: 91` for 1280x720). For
 the closest match to the bumper's lettering, point `include_fonts_from` and `font_family` at the
 font the bumper was made with.
+
+## If the overlay doesn't show
+
+```bash
+curl -fLO https://raw.githubusercontent.com/Sylveondev/ersatztv-improved/main/scripts/graphics/etv_overlay_check.py
+sudo python3 etv_overlay_check.py                 # checks next-bumper.yml
+sudo python3 etv_overlay_check.py --element up-next.yml
+```
+
+It only reads. It checks the element file, the Up Next preset's Overlay, whether the Up Next items
+already in each playout carry the overlay, what `Epg[1].Title` will be at the next Up Next (from the
+channel guide), and ErsatzTV's logs, then says what to change.
+
+The most common cause: the Overlay was picked after the playout was built. Those Up Next items were
+scheduled without it. On the **Playouts** page, click **Refresh Playout** for the channel. Refresh
+keeps episode progress. Since this fix, changing a preset's Overlay refreshes the playouts that use
+it automatically.
