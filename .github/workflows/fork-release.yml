@@ -171,6 +171,9 @@ jobs:
     with:
       tag: ${{ needs.preflight.outputs.tag }}
       publish: true
+      # macOS packages only when the FORK_BUILD_MAC repository variable is true:
+      # GitHub often never assigns this repo a macos-26 runner, which failed the whole release
+      build_mac: ${{ vars.FORK_BUILD_MAC == 'true' }}
     secrets:
       # all optional; without them macOS and Windows builds are unsigned
       apple_developer_certificate_p12_base64: ${{ secrets.APPLE_DEVELOPER_CERTIFICATE_P12_BASE64 }}
@@ -203,6 +206,8 @@ jobs:
 
       - name: Verify draft
         shell: bash
+        env:
+          SKIP_MAC: ${{ vars.FORK_BUILD_MAC != 'true' }}
         run: .github/scripts/verify-draft.sh "$TAG"
 
       - name: Publish

@@ -11,6 +11,10 @@ expected="$(printf "ErsatzTV-Legacy-$tag-%s\n" \
   osx-arm64.dmg \
   osx-x64.dmg \
   win-x64.zip | sort)"
+# ersatztv-improved releases skip the macOS packages unless FORK_BUILD_MAC is true
+if [[ "${SKIP_MAC:-false}" == "true" ]]; then
+  expected="$(grep -v -- '-osx-' <<< "$expected")"
+fi
 
 release="$(gh release view "$tag" --repo "$repo" --json isDraft,assets)"
 

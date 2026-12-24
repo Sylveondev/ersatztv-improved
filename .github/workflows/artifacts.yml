@@ -14,6 +14,11 @@ on:
         description: 'Repository under this owner that holds the release (e.g. legacy-develop-builds); defaults to this repository'
         required: false
         type: string
+      build_mac:
+        description: 'Build the macOS packages (ersatztv-improved skips them unless the FORK_BUILD_MAC variable is true)'
+        required: false
+        type: boolean
+        default: true
         default: ''
       release_app_client_id:
         description: 'Client ID of the GitHub App that can write releases to release_repo; required with release_repo'
@@ -70,6 +75,7 @@ jobs:
   build_dotnet_mac:
     name: Build dotnet for ${{ matrix.target }}
     runs-on: ubuntu-latest
+    if: inputs.build_mac
     strategy:
       matrix:
         target: [osx-x64, osx-arm64]
@@ -121,6 +127,7 @@ jobs:
     name: Mac Build & Upload
     runs-on: ${{ matrix.os }}
     needs: [build_dotnet_mac, signing]
+    if: inputs.build_mac
     strategy:
       matrix:
         include:

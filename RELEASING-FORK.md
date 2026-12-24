@@ -7,11 +7,11 @@ built-in `GITHUB_TOKEN`.
 
 1. Make sure `CHANGELOG.md` → `## [Unreleased]` describes what's new (it becomes the release notes).
 2. GitHub → **Actions** → **Fork Release** → **Run workflow** on `main`, and enter a version such
-   as `26.15.0-improved.1` (upstream version it's based on, then `-improved.N`).
-   Pushing a tag like `v26.15.0-improved.1` starts the same workflow.
+   as `26.17.0-improved.1` (upstream version it's based on, then `-improved.N`).
+   Pushing a tag like `v26.17.0-improved.1` starts the same workflow.
 
    The upstream **Release** workflow also works: on this fork it hands off to Fork Release. Enter
-   `v26.15.0` and it picks the next free `v26.15.0-improved.N`, or enter the full fork tag.
+   `v26.17.0` and it picks the next free `v26.17.0-improved.N`, or enter the full fork tag.
 
 The workflow then:
 
@@ -19,11 +19,15 @@ The workflow then:
 |---|---|
 | Build & test | Builds the solution and runs the test suite; nothing is published if this fails |
 | Create draft release | Tags the commit and creates a draft release with notes from `[Unreleased]` |
-| Build Artifacts | Linux x64 / musl-x64 / arm64 `.tar.gz`, Windows `.zip`, macOS `.dmg` |
+| Build Artifacts | Linux x64 / musl-x64 / arm64 `.tar.gz`, Windows `.zip` (macOS `.dmg` only with `FORK_BUILD_MAC`) |
 | Build images | Multi-arch Docker image `ghcr.io/sylveondev/ersatztv-improved:<tag>` and `:latest` |
 | Publish release | Checks all six files are attached, then publishes the release as latest |
 
 A failed run leaves a draft; running it again with the same version replaces the draft.
+
+macOS packages are skipped: GitHub often never gives this repository a `macos-26` runner, and a
+build that waits for one fails the whole release. To build them anyway, add a repository variable
+`FORK_BUILD_MAC` = `true` (Settings → Secrets and variables → Actions → Variables).
 
 The macOS and Windows builds are unsigned unless the Apple / Azure signing secrets are added to
 the repository. Unsigned Windows builds show a SmartScreen warning, and unsigned macOS apps

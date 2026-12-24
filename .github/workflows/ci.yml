@@ -34,6 +34,8 @@ jobs:
     with:
       tag: ${{ needs.calculate_version.outputs.tag }}
       publish: false
+      # ersatztv-improved: GitHub doesn't reliably give forks a macos-26 runner
+      build_mac: ${{ github.repository == 'ErsatzTV/legacy' || vars.FORK_BUILD_MAC == 'true' }}
     secrets:
       gh_token: ${{ secrets.GITHUB_TOKEN }}
 
