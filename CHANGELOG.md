@@ -24,22 +24,52 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   - Installs the pinned ErsatzTV-ffmpeg build, Intel/AMD VA-API drivers and QSV runtimes, and render group access
 - ersatztv-improved: add `scripts/graphics/next-bumper.yml` and `scripts/graphics/etv_overlay_check.py`
 
-### Changed
-- Use ErsatzTV-ffmpeg `9.1-acf39f08-develop` (newer than `9.1-1`) in docker images, Windows packages and macOS packages
-  - Upgrade base ffmpeg release from 8.1.2 to 9.1
-  - Fix playback failure when seeking into HEVC content with captions
-  - Fix AMF crash when using `vpp_amf`
-  - NVIDIA:
-    - Overlay on 8-bit and 10-bit main content using GPU
-      - This also removes a GPU format conversion step from most overlays
-    - Pad 10-bit content using GPU
-      - Previously, 10-bit content was always padded in software
-  - VideoToolbox: convert pixel format, pad and overlay using GPU
-
 ### Fixed
 - ersatztv-improved: changing the Overlay of an Up Next filler preset now refreshes the classic playouts that use it
   - Before, Up Next items that were already scheduled kept playing without the new overlay
-- Fix channels stopping early on idle timeout when writing to exFAT/FAT32 drives or skewed filesystem clocks
+
+## [26.17.0] - 2026-12-22
+### Added
+- Restore **Allow B-Frames** option on FFmpeg profiles
+  - Enabled by default on new and existing profiles
+- Support stock FFmpeg `9.1`
+  - ErsatzTV-ffmpeg remains recommended; other builds are best-effort
+
+### Changed
+- Use ErsatzTV-ffmpeg `9.1-3` in docker images, Windows packages and macOS packages
+  - Fix high RAM and VRAM usage during transcodes with loudness normalization
+  - Fix live HLS remote streams freezing on the first frame or producing no output
+- Fall back to software encoding when FFmpeg lacks the selected hardware encoder
+- Fail items cleanly when FFmpeg lacks a required codec or filter
+- QSV: transcode MPEG-2 in software when hardware decode is unavailable
+- NVIDIA:
+  - Reduce VRAM usage by about 40 MB per stream when frames are uploaded (e.g. watermarks, graphics, subtitles, etc)
+  - Reduce VRAM usage per stream by lowering NVENC frame delay
+
+### Fixed
+- QSV: fix truncated or missing audio on short clips with loudness normalization
+- Fix full-range watermarks shifting contrast on SDR video with hardware overlays
+- NVIDIA: fix overlays failing on full-range video decoded in hardware
+- VideoToolbox: fix crushed blacks and clipped highlights from full-range sources
+  - Full-range SDR sources decode in software
+- Block playouts:
+  - Fix default filler using a deco template item before its start time
+  - Fix break content using the deco's default filler mode instead of its break content mode
+
+## [26.16.0] - 2026-12-12
+### Changed
+- Use ErsatzTV-ffmpeg `9.1-2` in docker images, Windows packages and macOS packages
+  - Upgrade base ffmpeg release from 8.1.2 to 9.1
+  - Fix playback failure when seeking into HEVC content with captions
+  - AMF: fix intermittent crash at the end of an item
+  - NVIDIA: overlay (8-bit and 10-bit) and pad 10-bit content using GPU
+  - VideoToolbox: convert pixel format, pad and overlay using GPU
+  - AMF: pad and overlay using GPU
+- Graphics engine: optimize image and motion element CPU and memory usage
+- Graphics engine: remove extra ffmpeg process when streaming graphics to the next engine
+
+### Fixed
+- Fix channels stopping early on idle timeout with exFAT/FAT32 drives or skewed filesystem clocks
 - Fix HDR10 metadata leaking into tonemapped SDR output
 - VAAPI: fix HDR tonemapping failing on PQ content without mastering display metadata
 - Fix video lagging behind audio after transitions on MPEG-TS channels
@@ -3901,7 +3931,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Initial release to facilitate testing outside of Docker.
 
 
-[Unreleased]: https://github.com/ErsatzTV/legacy/compare/v26.15.0...HEAD
+[Unreleased]: https://github.com/ErsatzTV/legacy/compare/v26.17.0...HEAD
+[26.17.0]: https://github.com/ErsatzTV/legacy/compare/v26.16.0...v26.17.0
+[26.16.0]: https://github.com/ErsatzTV/legacy/compare/v26.15.0...v26.16.0
 [26.15.0]: https://github.com/ErsatzTV/legacy/compare/v26.14.0...v26.15.0
 [26.14.0]: https://github.com/ErsatzTV/legacy/compare/v26.13.0...v26.14.0
 [26.13.0]: https://github.com/ErsatzTV/legacy/compare/v26.12.0...v26.13.0

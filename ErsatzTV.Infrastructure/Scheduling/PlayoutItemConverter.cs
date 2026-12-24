@@ -37,7 +37,7 @@ public class PlayoutItemConverter(
     IDbContextFactory<TvContext> dbContextFactory,
     ILogger<PlayoutItemConverter> logger) : IPlayoutItemConverter
 {
-    public static readonly string PlayoutVersion = "https://ersatztv.org/playout/version/0.0.8";
+    public static readonly string PlayoutVersion = "https://ersatztv.org/playout/version/0.0.9";
 
     public async Task<Option<Core.Next.PlayoutItem>> ToNext(
         string channelNumber,
@@ -814,15 +814,15 @@ public class PlayoutItemConverter(
                 Reconnect = false,
                 ProbeHint = new Core.Next.ProbeHint
                 {
-                    FormatName = "nut",
+                    FormatName = "image2pipe",
                     Video =
                     [
                         new Core.Next.VideoHint
                         {
-                            Codec = "ffv1",
+                            Codec = "qoi",
                             Width = outputFrameSize.Width,
                             Height = outputFrameSize.Height,
-                            PixFmt = "bgra",
+                            PixFmt = "rgba",
                             StreamIndex = 0,
                             FrameRate = frameRate,
                         }
