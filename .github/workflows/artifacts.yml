@@ -14,12 +14,12 @@ on:
         description: 'Repository under this owner that holds the release (e.g. legacy-develop-builds); defaults to this repository'
         required: false
         type: string
+        default: ''
       build_mac:
         description: 'Build the macOS packages (ersatztv-improved skips them unless the FORK_BUILD_MAC variable is true)'
         required: false
         type: boolean
         default: true
-        default: ''
       release_app_client_id:
         description: 'Client ID of the GitHub App that can write releases to release_repo; required with release_repo'
         required: false
